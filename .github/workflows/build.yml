@@ -49,6 +49,7 @@ jobs:
           node scripts/test-cli.mjs "$exe"
           node scripts/test-boot.mjs "$exe"
           node scripts/test-install.mjs "$exe"
+          node scripts/test-upgrade.mjs "$exe"
       - name: Mobile browser regression (Linux)
         if: runner.os == 'Linux'
         shell: bash

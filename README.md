@@ -4,7 +4,7 @@
 
 ## 一键安装
 
-自动从 GitHub Releases 下载当前系统/架构的最新稳定版（x64 / ARM64），校验 SHA-256 后安装，无需管理员权限、Go、Node.js 或 Docker。再次运行同一命令即可升级。
+自动从 GitHub Releases 下载当前系统/架构的最新稳定版（x64 / ARM64），校验 SHA-256 后安装，无需管理员权限、Go、Node.js 或 Docker。v0.2.2 起可直接执行 `swipe upgrade` 或 `swipe update` 自更新；旧版也可以再次运行同一安装命令升级。
 
 **macOS / Linux** （终端）：
 
@@ -31,6 +31,15 @@ swipe --help
 
 可选：设置环境变量 `SWIPE_VERSION`（例如 `v0.2.0`）安装指定版本；`SWIPE_INSTALL_DIR` 自定义安装目录；`SWIPE_NO_PATH=1` 不自动修改 PATH。脚本源码：[install.sh](install.sh)、[install.ps1](install.ps1)。如不希望直接运行在线脚本，可先查看源码，或从 [GitHub Releases](https://github.com/mrhuangyong/swipe-server/releases/latest) 下载对应安装包手动解压。
 
+## 自动更新
+
+```bash
+swipe upgrade
+swipe update             # 同 upgrade
+```
+
+自动查询 GitHub 最新稳定发行版、按平台下载并校验 SHA-256，然后替换当前可执行文件。已是最新或本机版本更高时跳过，不会降级；下载、校验或版本验证失败不覆盖旧程序。无需 Go、Node、Shell 安装脚本或管理员权限（前提是当前安装目录可写）；不会改变服务配置、开机登录启动记录或主动重启正在运行的服务。已运行服务需自行重启才能使用新版本；Windows 如果旧进程阻止替换，先停止相应服务再试。安装于系统目录时需要对应写权限。同一版本号的重复构建不重复安装。v0.2.1 及更早版本请先执行上面的一键安装命令一次。
+
 ## 使用
 
 ```bash
@@ -46,6 +55,8 @@ swipe -d -p 9000         # 指定端口后台运行
 swipe -d --download      # 允许下载（默认关闭）
 swipe -d -t "我的素材库" # 自定义网页标签及顶部标题（默认使用服务目录名）
 swipe ls                 # 表格：PORT STATUS BOOT PID TITLE PATH URL
+swipe upgrade            # 检查并升级
+swipe update             # 同 upgrade
 swipe stop 9000          # 停止指定实例
 swipe stop --all         # 停止全部 Swipe 实例
 swipe logs 9000          # 查看最近 100 行日志（运行中或最近一次已停止）
@@ -96,7 +107,7 @@ make test
 
 ## 自动打包（GitHub Actions）
 
-每次推送分支、Pull Request 或手动触发都会先在 Windows、macOS、Linux 原生 Runner 构建前端，执行 Go 单元测试、vet、真实 CLI 后台启停、原生登录启动入口及一键安装器集成测试，全部通过后打包：
+每次推送分支、Pull Request 或手动触发都会先在 Windows、macOS、Linux 原生 Runner 构建前端，执行 Go 单元测试、vet、真实 CLI 后台启停、原生登录启动入口及一键安装器及自更新集成测试，全部通过后打包：
 
 | 平台 | 架构 | 产物 |
 |---|---|---|

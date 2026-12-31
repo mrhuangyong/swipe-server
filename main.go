@@ -30,7 +30,10 @@ import (
 //go:embed web/dist
 var webFiles embed.FS
 
-const version = "0.2.1"
+const version = "0.2.2"
+
+var buildVersion = version
+
 const defaultPort = 8080
 
 type service struct {
@@ -88,6 +91,8 @@ func usage() {
   swipe -d --download    后台运行，允许下载（默认关闭）
   swipe -d -t "我的素材库"  设置网站名称
   swipe ls                查看服务及自启动状态
+  swipe upgrade           检查并升级到最新版本
+  swipe update            同 upgrade
   swipe stop 9000         停止指定端口
   swipe stop --all        停止全部 swipe 服务
   swipe logs 9000         查看指定服务最近日志
@@ -116,8 +121,10 @@ func run(args []string) error {
 			return unbootCommand(args[1:])
 		case "restore":
 			return restoreCommand(args[1:])
+		case "upgrade", "update":
+			return upgradeCommand(args[1:])
 		case "--version", "-v":
-			fmt.Println(version)
+			fmt.Println(buildVersion)
 			return nil
 		case "--help", "-h", "help":
 			usage()
@@ -399,7 +406,7 @@ func listen(c config) (net.Listener, int, *os.File, error) {
 	return nil, 0, nil, errors.New("没有可用端口")
 }
 func printService(s service) {
-	fmt.Printf("Swipe · %s\n目录: %s\n端口: %d\n", version, s.Root, s.Port)
+	fmt.Printf("Swipe · %s\n目录: %s\n端口: %d\n", buildVersion, s.Root, s.Port)
 	if s.Host == "0.0.0.0" || s.Host == "::" {
 		fmt.Println("提示：局域网免密只读访问，请仅共享可信目录。")
 	}
