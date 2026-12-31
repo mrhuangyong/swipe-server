@@ -5,7 +5,7 @@ const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,
 try {
  await page.goto(process.env.SWIPE_TEST_URL)
  await page.locator('[data-path="1.mp4"]').waitFor()
- assert.equal(await page.title(),'Swipe')
+ assert.equal(await page.title(),await page.locator('.folder-head h1').innerText());assert.equal(await page.locator('.site-title').innerText(),await page.title())
  await page.locator('[data-path="1.mp4"]').click()
  assert.equal(await page.getByRole('link',{name:'下载',exact:true}).count(),0)
  assert.equal(await page.locator('video').getAttribute('controlslist'),'nodownload')

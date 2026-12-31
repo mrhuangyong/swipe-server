@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {spawn,spawnSync} from 'node:child_process'
 import {mkdtempSync,writeFileSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join,resolve} from 'node:path'
+import {basename,join,resolve} from 'node:path'
 
 const exe=resolve(process.argv[2]||('bin/swipe'+(process.platform==='win32'?'.exe':'')))
 const root=mkdtempSync(join(tmpdir(),'swipe-cli-'))
@@ -26,7 +26,7 @@ try{
   const list=await fetch(origin+'/api/list').then(r=>r.json())
   assert.equal(list.entries[0].name,'1.txt')
   assert.equal(list.downloadAllowed,false)
-  assert.equal(list.title,'')
+  assert.equal(list.title,basename(root))
   assert.equal((await fetch(origin+'/file/1.txt?download=1')).status,403)
   assert.equal((await fetch(origin+'/file/2.bin')).status,403)
   const enabled='http://127.0.0.1:'+p2

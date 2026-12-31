@@ -10,7 +10,7 @@ swipe ./videos           # 指定目录
 swipe -d                 # 后台运行
 swipe -d -p 9000         # 指定端口后台运行
 swipe -d --download      # 允许下载（默认关闭）
-swipe -d -t "我的素材库" # 自定义网页标签及顶部标题
+swipe -d -t "我的素材库" # 自定义网页标签及顶部标题（默认使用服务目录名）
 swipe ls                 # 列出所有运行中的 Swipe 实例
 swipe stop 9000          # 停止指定实例
 swipe stop --all         # 停止全部 Swipe 实例

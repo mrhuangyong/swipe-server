@@ -30,7 +30,7 @@ import (
 //go:embed web/dist
 var webFiles embed.FS
 
-const version = "0.1.3"
+const version = "0.1.4"
 const defaultPort = 8080
 
 type service struct {
@@ -183,6 +183,9 @@ func run(args []string) error {
 		return errors.New("指定路径不是目录")
 	}
 	c.root = r
+	if strings.TrimSpace(c.title) == "" {
+		c.title = filepath.Base(c.root)
+	}
 	if c.id != "" {
 		if b, err := hex.DecodeString(c.id); err != nil || len(b) != 24 {
 			return errors.New("无效服务 ID")
