@@ -47,7 +47,7 @@ make test
 
 ## 自动打包（GitHub Actions）
 
-每次推送分支、Pull Request 或手动触发都会先构建前端、执行 Go 单元测试和 vet，然后打包：
+每次推送分支、Pull Request 或手动触发都会先在 Windows、macOS、Linux 原生 Runner 构建前端，执行 Go 单元测试、vet 与真实 CLI 后台启停集成测试，全部通过后打包：
 
 | 平台 | 架构 | 产物 |
 |---|---|---|

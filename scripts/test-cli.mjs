@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict'
+import {spawnSync} from 'node:child_process'
+import {mkdtempSync,writeFileSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join,resolve} from 'node:path'
+
+const exe=resolve(process.argv[2]||('bin/swipe'+(process.platform==='win32'?'.exe':'')))
+const root=mkdtempSync(join(tmpdir(),'swipe-cli-'))
+const ports=[]
+writeFileSync(join(root,'1.txt'),'hello')
+function cli(args,shouldPass=true){
+  const r=spawnSync(exe,args,{cwd:root,encoding:'utf8',timeout:20000,windowsHide:true})
+  if(r.error)throw r.error
+  if(shouldPass)assert.equal(r.status,0,r.stderr||r.stdout)
+  else assert.notEqual(r.status,0,'expected port conflict')
+  return r.stdout
+}
+function start(){const out=cli(['-d','--host','127.0.0.1']);const p=Number(out.match(/^端口: (\d+)$/m)?.[1]);assert.ok(p,out);ports.push(p);return p}
+try{
+  const p1=start(),p2=start();assert.notEqual(p1,p2)
+  cli(['-d','-p',String(p1),'--host','127.0.0.1'],false)
+  const ls=cli(['ls']);assert.ok(ls.includes(p1+'  PID')&&ls.includes(p2+'  PID'))
+  const origin='http://127.0.0.1:'+p1
+  const list=await fetch(origin+'/api/list').then(r=>r.json())
+  assert.equal(list.entries[0].name,'1.txt')
+  const range=await fetch(origin+'/file/1.txt',{headers:{Range:'bytes=1-3'}})
+  assert.equal(range.status,206);assert.equal(await range.text(),'ell')
+  assert.equal((await fetch(origin+'/file/1.txt',{method:'PUT'})).status,405)
+  assert.equal((await fetch(origin+'/_swipe/stop',{method:'POST'})).status,404)
+  cli(['stop',String(p1)]);ports.shift()
+  const next=cli(['ls']);assert.ok(!next.includes(p1+'  PID')&&next.includes(p2+'  PID'))
+  cli(['stop',String(p2)]);ports.shift()
+  console.log('PASS CLI: cwd, multiple daemons, automatic ports, explicit conflict, list, Range, read-only, authorized stop')
+} finally {
+  for(const p of ports){try{cli(['stop',String(p)])}catch(e){console.error('cleanup:',e)}}
+  rmSync(root,{recursive:true,force:true})
+}
