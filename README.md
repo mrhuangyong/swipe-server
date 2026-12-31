@@ -2,6 +2,35 @@
 
 一个面向手机的只读本地文件 HTTP 服务。当前文件夹即根目录，打开文件后可以像翻阅媒体合集一样连续上下滑动。
 
+## 一键安装
+
+自动从 GitHub Releases 下载当前系统/架构的最新稳定版（x64 / ARM64），校验 SHA-256 后安装，无需管理员权限、Go、Node.js 或 Docker。再次运行同一命令即可升级。
+
+**macOS / Linux** （终端）：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mrhuangyong/swipe-server/main/install.sh | sh
+```
+
+默认安装到 `$HOME/.local/bin/swipe`；如果不在 PATH 中，会为 Bash 或 Zsh 添加用户级配置。安装后打开新终端，或执行 `export PATH="$HOME/.local/bin:$PATH"` 使当前终端立即可用。
+
+**Windows**（PowerShell 5.1 或更新版本）：
+
+```powershell
+irm https://raw.githubusercontent.com/mrhuangyong/swipe-server/main/install.ps1 | iex
+```
+
+默认安装到 `%LOCALAPPDATA%\Programs\Swipe\swipe.exe`，自动加入当前用户 PATH。如果正在运行的 Windows Swipe 阻止替换程序，先停止相关服务，再重新运行安装命令。
+
+安装完成后：
+
+```bash
+swipe --version
+swipe --help
+```
+
+可选：设置环境变量 `SWIPE_VERSION`（例如 `v0.2.0`）安装指定版本；`SWIPE_INSTALL_DIR` 自定义安装目录；`SWIPE_NO_PATH=1` 不自动修改 PATH。脚本源码：[install.sh](install.sh)、[install.ps1](install.ps1)。如不希望直接运行在线脚本，可先查看源码，或从 [GitHub Releases](https://github.com/mrhuangyong/swipe-server/releases/latest) 下载对应安装包手动解压。
+
 ## 使用
 
 ```bash
@@ -67,7 +96,7 @@ make test
 
 ## 自动打包（GitHub Actions）
 
-每次推送分支、Pull Request 或手动触发都会先在 Windows、macOS、Linux 原生 Runner 构建前端，执行 Go 单元测试、vet、真实 CLI 后台启停及原生登录启动入口集成测试，全部通过后打包：
+每次推送分支、Pull Request 或手动触发都会先在 Windows、macOS、Linux 原生 Runner 构建前端，执行 Go 单元测试、vet、真实 CLI 后台启停、原生登录启动入口及一键安装器集成测试，全部通过后打包：
 
 | 平台 | 架构 | 产物 |
 |---|---|---|
