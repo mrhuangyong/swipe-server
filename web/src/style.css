@@ -37,3 +37,12 @@
 
 /* Fixed preview chrome must never become part of a long document selection. */
 .preview-head,.preview-head *,.preview-footer,.preview-footer *,.gesture-hint,.sound-button{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+
+/* Copy controls sit outside the code text and do not pollute normal selection. */
+.markdown .code-block{background:#f3f5f8;border:1px solid #e2e6ec;border-radius:8px;margin:1em 0;min-width:0}
+.markdown .code-toolbar{display:flex;justify-content:flex-end;padding:3px 6px;border-bottom:1px solid #e2e6ec}
+.markdown .code-block pre{margin:0;border-radius:0 0 8px 8px;max-width:100%}
+.markdown .code-copy{border:0;background:transparent;color:#516681;border-radius:6px;font-size:13px;min-height:40px;min-width:74px;cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.markdown .code-copy::before{content:'⧉  复制'}
+.markdown .code-copy:hover,.markdown .code-copy:focus-visible{background:#e2e8f0;color:#245ac5}
+@media(pointer:coarse){.markdown .code-copy{min-height:44px;min-width:80px}}

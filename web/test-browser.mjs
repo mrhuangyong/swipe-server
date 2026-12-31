@@ -28,6 +28,30 @@ try{
  await clickFile('1.mp4');await page.locator('video').waitFor();assert.equal(await page.getByRole('link',{name:'下载',exact:true}).count(),0);assert.equal(await page.locator('video').getAttribute('controlslist'),'nodownload');await page.waitForFunction(()=>document.querySelector('video')?.readyState>=2);assert.ok(await page.locator('video').evaluate(v=>v.duration>0));await swipe(590,180);assert.equal(await title(),'2.mp4');await page.waitForFunction(()=>{const v=document.querySelector('video');return v&&v.currentTime>0&&!v.paused});await swipe(180,590);assert.equal(await title(),'1.mp4');await page.waitForFunction(()=>{const v=document.querySelector('video');return v&&v.currentTime>0&&!v.paused});assert.ok(await page.evaluate(()=>window.swipeTransitions.some(x=>x.includes('swipe-forward-enter-active'))&&window.swipeTransitions.some(x=>x.includes('swipe-backward-enter-active'))));console.log('PASS real video load + up/down touchscreen switching + direction-aware transition')
  await back();await clickFile('21.png');await page.locator('.media-image').waitFor();await page.waitForFunction(()=>document.querySelector('.media-image')?.complete);assert.equal(await page.locator('.media-image').evaluate(el=>el.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))),false);await swipe(650,200);assert.equal(await title(),'22.md');await page.locator('.markdown h1').waitFor();console.log('PASS mixed image to Markdown')
  await textSelection(page.locator('.markdown h1'),'Long document');await page.evaluate(()=>getSelection().removeAllRanges());
+ // Code blocks have independent copy controls; inline code does not.
+ const blocks=page.locator('.markdown .code-block');
+ assert.equal(await blocks.count(),2);
+ await context.grantPermissions(['clipboard-read','clipboard-write'],{origin:new URL(base).origin});
+ const expectedFirst='  print("你好 < & >")\n\n    second = 2\n';
+ const expectedSecond='纯文本提示词\n  第二行\n';
+ assert.equal(await blocks.nth(0).locator('pre code').textContent(),expectedFirst);
+ assert.equal(await blocks.nth(1).locator('pre code').textContent(),expectedSecond);
+ await blocks.nth(0).getByRole('button',{name:'复制代码块'}).tap();
+ await page.getByText('已复制代码块',{exact:true}).waitFor();
+ assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),expectedFirst);
+ // Force the insecure-LAN branch, while using the browser's real clipboard
+ // to verify exact bytes (no fences, label, whitespace trimming or language name).
+ await page.evaluate(()=>Object.defineProperty(window,'isSecureContext',{configurable:true,value:false}));
+ await blocks.nth(1).getByRole('button',{name:'复制代码块'}).tap();
+ await page.getByText('已复制代码块',{exact:true}).waitFor();
+ assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),expectedSecond);
+ await page.evaluate(()=>{delete window.isSecureContext});
+ assert.equal(await blocks.nth(1).evaluate(el=>el.textContent),expectedSecond);
+ assert.equal(await title(),'22.md');
+ assert.equal(await page.getByRole('link',{name:'下载',exact:true}).count(),0);
+ await page.locator('.preview-pane').evaluate(e=>e.scrollTop=0);
+ console.log('PASS Markdown code block clipboard, exact whitespace and insecure HTTP fallback');
+
  const pane=page.locator('.preview-pane');let bounds=await pane.evaluate(e=>({top:e.scrollTop,max:e.scrollHeight-e.clientHeight}));assert.ok(bounds.max>1000)
  await swipe(650,230);assert.equal(await title(),'22.md');assert.ok((await pane.evaluate(e=>e.scrollTop))>0)
  await pane.evaluate(e=>{e.scrollTop=e.scrollHeight-e.clientHeight-100});await page.waitForTimeout(300)

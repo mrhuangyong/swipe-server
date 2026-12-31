@@ -11,7 +11,9 @@ const pane=ref<HTMLElement|null>(null), video=ref<HTMLVideoElement|null>(null), 
 const text=ref(''), waiting=ref(false), failure=ref(''), hint=ref(''), edgeTop=ref(true), edgeBottom=ref(false)
 const url=computed(()=>rawURL(props.entry.path)), isDocument=computed(()=>['text','markdown','pdf','html'].includes(props.entry.kind))
 const md=new MarkdownIt({html:false,linkify:true,breaks:true})
-const rendered=computed(()=>{const sanitized=DOMPurify.sanitize(md.render(text.value),{FORBID_TAGS:['iframe','form','script','style'],FORBID_ATTR:['style']});const template=document.createElement('template');template.innerHTML=sanitized;const doc=template.content;for(const el of doc.querySelectorAll('img')){let src=el.getAttribute('src')||'';try{const target=new URL(src,location.origin+url.value);if(target.origin===location.origin&&target.pathname.startsWith('/file/'))el.src=target.href;else if(!src.startsWith('data:image/'))el.removeAttribute('src')}catch{el.removeAttribute('src')}}for(const a of doc.querySelectorAll('a')){let href=a.getAttribute('href')||'';if(href.startsWith('#'))continue;try{a.href=new URL(href,location.origin+url.value).href;a.target='_blank';a.rel='noopener noreferrer'}catch{a.removeAttribute('href')}}return template.innerHTML})
+const rendered=computed(()=>{const sanitized=DOMPurify.sanitize(md.render(text.value),{FORBID_TAGS:['iframe','form','script','style'],FORBID_ATTR:['style']});const template=document.createElement('template');template.innerHTML=sanitized;const doc=template.content;for(const el of doc.querySelectorAll('img')){let src=el.getAttribute('src')||'';try{const target=new URL(src,location.origin+url.value);if(target.origin===location.origin&&target.pathname.startsWith('/file/'))el.src=target.href;else if(!src.startsWith('data:image/'))el.removeAttribute('src')}catch{el.removeAttribute('src')}}for(const a of doc.querySelectorAll('a')){let href=a.getAttribute('href')||'';if(href.startsWith('#'))continue;try{a.href=new URL(href,location.origin+url.value).href;a.target='_blank';a.rel='noopener noreferrer'}catch{a.removeAttribute('href')}}// Build trusted controls after sanitizing the user-supplied Markdown.
+ for(const pre of doc.querySelectorAll('pre')){if(!pre.querySelector(':scope > code'))continue;const wrapper=document.createElement('div');wrapper.className='code-block';const toolbar=document.createElement('div');toolbar.className='code-toolbar';const button=document.createElement('button');button.type='button';button.className='code-copy';button.setAttribute('aria-label','复制代码块');button.title='复制代码块';toolbar.append(button);pre.replaceWith(wrapper);wrapper.append(toolbar,pre)}
+ return template.innerHTML})
 let abort:AbortController|null=null, hintTimer=0, lastSwitch=0
 let pendingEnd=false
 const fallbackMuted=ref(false)
@@ -61,6 +63,27 @@ function copyReadingSelection(e:ClipboardEvent){
   e.preventDefault()
  }
 }
+// HTTP LAN pages usually lack the secure-context Clipboard API.
+function legacyCopy(value:string):boolean{
+ const active=document.activeElement,selection=document.getSelection(),ranges:Range[]=[]
+ if(selection)for(let i=0;i<selection.rangeCount;i++)ranges.push(selection.getRangeAt(i).cloneRange())
+ const backward=!!selection&&ranges.length===1&&selection.anchorNode===ranges[0].endContainer&&selection.anchorOffset===ranges[0].endOffset
+ const input=document.createElement('textarea');input.value=value;input.readOnly=true;input.tabIndex=-1;input.setAttribute('aria-hidden','true');input.style.cssText='position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none;font-size:16px'
+ document.body.append(input)
+ try{selection?.removeAllRanges();input.focus({preventScroll:true});input.select();input.setSelectionRange(0,value.length);return document.execCommand('copy')}catch{return false}
+ finally{input.remove();if(active instanceof HTMLElement&&active.isConnected)active.focus({preventScroll:true});selection?.removeAllRanges();if(selection&&ranges.every(r=>r.startContainer.isConnected&&r.endContainer.isConnected)){if(backward){const r=ranges[0];selection.setBaseAndExtent(r.endContainer,r.endOffset,r.startContainer,r.startOffset)}else for(const range of ranges)selection.addRange(range)}}
+}
+async function copyCode(e:MouseEvent){
+ const button=eventElement(e)?.closest<HTMLButtonElement>('button.code-copy')
+ if(!button||!(e.currentTarget as HTMLElement)?.contains(button))return
+ const code=button.closest('.code-block')?.querySelector('pre > code')
+ if(!code)return
+ const value=code.textContent||''
+ let ok=false
+ if(window.isSecureContext&&navigator.clipboard?.writeText){try{await navigator.clipboard.writeText(value);ok=true}catch{}}
+ if(!ok)ok=legacyCopy(value)
+ if(button.isConnected)flash(ok?'已复制代码块':'复制失败，请长按选择正文复制')
+}
 function selectionActive(){if(!isDocument.value)return false;try{const doc=props.entry.kind==='html'?iframe.value?.contentDocument:document;const selected=doc?.getSelection();if(!selected||selected.isCollapsed||!selected.rangeCount)return false;const root=readingRoot();return props.entry.kind==='html'?!!selected.toString():!!root&&selected.getRangeAt(0).intersectsNode(root)}catch{return false}}
 let gesture:{x:number,y:number,top:boolean,bottom:boolean,ignore:boolean,textual:boolean,started:number,moved:boolean}|null=null
 function startGesture(e:TouchEvent){if(e.touches.length!==1){gesture=null;return}boundaries();const t=e.touches[0];const el=eventElement(e);const isControl=!!el?.closest('button,input,select,a,textarea');const media=video.value||audio.value;const rect=media?.getBoundingClientRect();const onControls=!!(media&&rect&&el===media&&t.clientY>rect.bottom-52);gesture={x:t.clientX,y:t.clientY,top:edgeTop.value,bottom:edgeBottom.value,ignore:isControl||onControls||selectionActive(),textual:textSurface(e),started:performance.now(),moved:false}}
@@ -94,7 +117,7 @@ function badMedia(){failure.value=props.allowDownload?'当前浏览器不支持�
    <img v-else-if="entry.kind==='image'" :key="entry.path" class="media-image" :src="url" :alt="entry.name" draggable="false" @error="badMedia">
    <video v-else-if="entry.kind==='video'" :key="entry.path" ref="video" class="media-video" :src="url" controls :controlslist="allowDownload?undefined:'nodownload'" playsinline preload="metadata" :autoplay="autoPlay" @volumechange="volumeChanged" @error="badMedia"></video>
    <div v-else-if="entry.kind==='audio'" class="audio-card"><span>♫</span><h2>{{entry.name}}</h2><audio ref="audio" :key="entry.path" :src="url" controls :controlslist="allowDownload?undefined:'nodownload'" preload="metadata" @error="badMedia"></audio></div>
-   <article v-else-if="entry.kind==='markdown'" class="reading markdown" :key="entry.path" v-html="rendered"></article>
+   <article v-else-if="entry.kind==='markdown'" class="reading markdown" :key="entry.path" @click="copyCode" v-html="rendered"></article>
    <pre v-else-if="entry.kind==='text'" class="reading plain-text" :key="entry.path">{{text}}</pre>
    <PdfView v-else-if="entry.kind==='pdf'" :key="entry.path" :url="url" @error="(s:string)=>failure=s" @layout="documentReady"/>
    <iframe v-else-if="entry.kind==='html'" :key="entry.path" ref="iframe" class="html-frame" :src="url" sandbox="allow-same-origin" @load="frameLoaded" :title="entry.name"></iframe>
