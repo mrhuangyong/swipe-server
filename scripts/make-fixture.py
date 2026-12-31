@@ -11,6 +11,7 @@ for i in (1, 2, 3, 10, 11, 20):
 subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=orange:s=320x480", "-frames:v", "1", str(p/"21.png")], check=True)
 (p/"22.md").write_text("# Long document\n\n" + "\n\n".join(f"## Section {i}\n\n" + "A line of text to scroll through. "*20 for i in range(30)), encoding="utf-8")
 (p/"23.txt").write_text("Hello short text", encoding="utf-8")
+(p/"27.txt").write_text("\n".join(f"Long text line {i:03d} — selection across screens." for i in range(150)), encoding="utf-8")
 (p/"24.html").write_text("<html><body><h1>HTML preview</h1>"+"<p>Scroll content</p>"*180+"</body></html>", encoding="utf-8")
 (p/"25.bin").write_bytes(bytes([0,1,2,255]))
 (p/"sub"/"1.txt").write_text("Nested", encoding="utf-8")

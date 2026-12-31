@@ -34,3 +34,6 @@
 
 /* Native selection/copy must stay available even with downloads disabled. */
 .reading{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+
+/* Fixed preview chrome must never become part of a long document selection. */
+.preview-head,.preview-head *,.preview-footer,.preview-footer *,.gesture-hint,.sound-button{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}

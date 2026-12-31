@@ -36,7 +36,32 @@ function forward(d:number){if(Date.now()-lastSwitch<290)return;const next=props.
 // Keep native text selection and copy independent of file-download policy.
 function eventElement(e:Event):Element|null{const target=e.target as Node|null;return target?.nodeType===1?target as Element:target?.parentElement||null}
 function textSurface(e:Event){const el=eventElement(e);if(!el)return false;if(props.entry.kind==='html'){try{return el.ownerDocument===iframe.value?.contentDocument}catch{return false}}return ['text','markdown'].includes(props.entry.kind)&&!!el.closest('.reading')}
-function selectionActive(){if(!isDocument.value)return false;try{const doc=props.entry.kind==='html'?iframe.value?.contentDocument:document;const selected=doc?.getSelection();return !!selected&&!selected.isCollapsed&&!!selected.toString()&&(props.entry.kind==='html'||!!pane.value?.contains(selected.anchorNode))}catch{return false}}
+function readingRoot(){return pane.value?.querySelector<HTMLElement>('.reading')||null}
+// Text selection handles may cross the fixed app bars during a mobile scroll.
+// Clamp only escaped endpoints, preserving direction and valid native ranges.
+function clampReadingSelection():boolean{
+ const root=readingRoot(),selected=document.getSelection()
+ if(!root||!selected||selected.isCollapsed||!selected.rangeCount)return false
+ const range=selected.getRangeAt(0)
+ if(!range.intersectsNode(root))return false
+ const startInside=root.contains(range.startContainer),endInside=root.contains(range.endContainer)
+ if(startInside&&endInside)return false
+ const backwards=selected.anchorNode===range.endContainer&&selected.anchorOffset===range.endOffset
+ const clipped=range.cloneRange()
+ if(!startInside)clipped.setStart(root,0)
+ if(!endInside)clipped.setEnd(root,root.childNodes.length)
+ if(backwards)selected.setBaseAndExtent(clipped.endContainer,clipped.endOffset,clipped.startContainer,clipped.startOffset)
+ else selected.setBaseAndExtent(clipped.startContainer,clipped.startOffset,clipped.endContainer,clipped.endOffset)
+ return true
+}
+function copyReadingSelection(e:ClipboardEvent){
+ // Copy may occur before the asynchronous selectionchange notification.
+ if(clampReadingSelection()&&e.clipboardData){
+  e.clipboardData.setData('text/plain',document.getSelection()?.toString()||'')
+  e.preventDefault()
+ }
+}
+function selectionActive(){if(!isDocument.value)return false;try{const doc=props.entry.kind==='html'?iframe.value?.contentDocument:document;const selected=doc?.getSelection();if(!selected||selected.isCollapsed||!selected.rangeCount)return false;const root=readingRoot();return props.entry.kind==='html'?!!selected.toString():!!root&&selected.getRangeAt(0).intersectsNode(root)}catch{return false}}
 let gesture:{x:number,y:number,top:boolean,bottom:boolean,ignore:boolean,textual:boolean,started:number,moved:boolean}|null=null
 function startGesture(e:TouchEvent){if(e.touches.length!==1){gesture=null;return}boundaries();const t=e.touches[0];const el=eventElement(e);const isControl=!!el?.closest('button,input,select,a,textarea');const media=video.value||audio.value;const rect=media?.getBoundingClientRect();const onControls=!!(media&&rect&&el===media&&t.clientY>rect.bottom-52);gesture={x:t.clientX,y:t.clientY,top:edgeTop.value,bottom:edgeBottom.value,ignore:isControl||onControls||selectionActive(),textual:textSurface(e),started:performance.now(),moved:false}}
 function moveGesture(e:TouchEvent){const g=gesture;if(!g||g.ignore)return;if(e.touches.length!==1||selectionActive()){g.ignore=true;return}const t=e.touches[0];if(!g.moved&&Math.hypot(t.clientX-g.x,t.clientY-g.y)>10){g.moved=true;if(g.textual&&performance.now()-g.started>=350)g.ignore=true}}
@@ -56,8 +81,8 @@ async function load(){video.value?.pause();audio.value?.pause();fallbackMuted.va
  else if(props.entry.kind==='video'&&props.autoPlay){await nextTick();void playVideo(signal)}
 }
 watch(()=>props.entry.path,load,{immediate:true})
-onMounted(()=>{window.addEventListener('keydown',keys);window.addEventListener('resize',boundaries)})
-onUnmounted(()=>{abort?.abort();frameClean?.();window.removeEventListener('keydown',keys);window.removeEventListener('resize',boundaries);clearTimeout(hintTimer)})
+onMounted(()=>{window.addEventListener('keydown',keys);window.addEventListener('resize',boundaries);document.addEventListener('selectionchange',clampReadingSelection);document.addEventListener('copy',copyReadingSelection)})
+onUnmounted(()=>{abort?.abort();frameClean?.();window.removeEventListener('keydown',keys);window.removeEventListener('resize',boundaries);document.removeEventListener('selectionchange',clampReadingSelection);document.removeEventListener('copy',copyReadingSelection);clearTimeout(hintTimer)})
 function badMedia(){failure.value=props.allowDownload?'当前浏览器不支持此文件的编码或格式，可下载原文件。':'当前浏览器不支持此文件的编码或格式，下载已关闭。'}
 </script>
 <template>
