@@ -30,17 +30,19 @@ import (
 //go:embed web/dist
 var webFiles embed.FS
 
-const version = "0.1.0"
+const version = "0.1.1"
 const defaultPort = 8080
 
 type service struct {
-	ID      string    `json:"id"`
-	PID     int       `json:"pid"`
-	Port    int       `json:"port"`
-	Root    string    `json:"root"`
-	Host    string    `json:"host"`
-	Started time.Time `json:"started"`
-	Log     string    `json:"log,omitempty"`
+	ID         string    `json:"id"`
+	PID        int       `json:"pid"`
+	Port       int       `json:"port"`
+	Root       string    `json:"root"`
+	Host       string    `json:"host"`
+	Started    time.Time `json:"started"`
+	Log        string    `json:"log,omitempty"`
+	Background bool      `json:"background,omitempty"`
+	Ended      time.Time `json:"ended,omitempty"`
 }
 type entry struct {
 	Name     string `json:"name"`
@@ -77,6 +79,8 @@ func usage() {
   swipe ls                查看运行中服务
   swipe stop 9000         停止指定端口
   swipe stop --all        停止全部 swipe 服务
+  swipe logs 9000         查看指定服务最近日志
+  swipe logs 9000 -f      实时跟踪日志
 
 选项：-d, -p PORT, --host ADDRESS, --hidden, --help, --version
 默认监听 0.0.0.0，默认端口 8080；默认端口被占用自动顺延。
@@ -93,6 +97,8 @@ func run(args []string) error {
 			return listServices()
 		case "stop":
 			return stopServices(args[1:])
+		case "logs":
+			return logsCommand(args[1:])
 		case "--version", "-v":
 			fmt.Println(version)
 			return nil
@@ -348,7 +354,7 @@ func printService(s service) {
 	for _, u := range addresses(s) {
 		fmt.Println("  " + u)
 	}
-	if s.Log != "" {
+	if s.Background {
 		fmt.Println("后台运行 · 停止: swipe stop " + strconv.Itoa(s.Port))
 	} else {
 		fmt.Println("Ctrl+C 停止")
@@ -452,6 +458,7 @@ func activeServices() ([]service, error) {
 		if healthy(s) {
 			out = append(out, s)
 		} else if time.Since(s.Started) > 3*time.Second {
+			archiveService(s)
 			_ = os.Remove(p)
 		}
 	}
@@ -499,6 +506,14 @@ func stopServices(args []string) error {
 			}
 			if healthy(s) {
 				return fmt.Errorf("端口 %d 尚未退出", s.Port)
+			}
+			if d, e := stateDir(); e == nil {
+				for i := 0; i < 35; i++ {
+					if _, e = os.Stat(servicePath(d, s.ID)); os.IsNotExist(e) {
+						break
+					}
+					time.Sleep(100 * time.Millisecond)
+				}
 			}
 			fmt.Printf("已停止 %d  %s\n", s.Port, s.Root)
 			n++
@@ -749,10 +764,17 @@ func serve(c config) error {
 	if e != nil {
 		return e
 	}
-	s := service{ID: c.id, PID: os.Getpid(), Port: p, Root: c.root, Host: c.host, Started: time.Now()}
-	if c.worker {
-		s.Log = filepath.Join(d, c.id+".log")
+	s := service{ID: c.id, PID: os.Getpid(), Port: p, Root: c.root, Host: c.host, Started: time.Now(), Background: c.worker, Log: filepath.Join(d, c.id+".log")}
+	var writer io.Writer = os.Stderr
+	if !c.worker {
+		f, e := os.OpenFile(s.Log, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+		if e != nil {
+			return e
+		}
+		defer f.Close()
+		writer = io.MultiWriter(os.Stderr, f)
 	}
+	logger := log.New(writer, "", log.LstdFlags)
 	sub, e := fs.Sub(webFiles, "web/dist")
 	if e != nil {
 		return e
@@ -784,7 +806,7 @@ func serve(c config) error {
 	mux.HandleFunc("/api/list", listHandler(root, c.hidden, filepath.Base(c.root)))
 	mux.HandleFunc("/file/", fileHandler(root, c.hidden))
 	mux.Handle("/", http.FileServer(http.FS(sub)))
-	srv.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv.Handler = accessLog(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		if r.Method != "GET" && r.Method != "HEAD" && r.URL.Path != "/_swipe/stop" {
@@ -793,19 +815,21 @@ func serve(c config) error {
 			return
 		}
 		mux.ServeHTTP(w, r)
-	})
+	}), logger)
 	if e = storeService(s); e != nil {
 		return e
 	}
 	defer os.Remove(servicePath(d, c.id))
+	defer func() { logger.Printf("STOP port=%d", p); archiveService(s) }()
 	if !c.worker {
 		printService(s)
-	} else {
-		log.Printf("started port=%d root=%s", p, c.root)
 	}
+	logger.Printf("START port=%d host=%s root=%q background=%t", p, c.host, c.root, c.worker)
 	signalCtx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, terminationSignal())
 	defer cancel()
+	shutdownDone := make(chan struct{})
 	go func() {
+		defer close(shutdownDone)
 		select {
 		case <-signalCtx.Done():
 		case <-stop:
@@ -818,6 +842,7 @@ func serve(c config) error {
 	}()
 	e = srv.Serve(l)
 	if errors.Is(e, http.ErrServerClosed) {
+		<-shutdownDone
 		return nil
 	}
 	return e

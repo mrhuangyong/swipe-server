@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {spawnSync} from 'node:child_process'
+import {spawn,spawnSync} from 'node:child_process'
 import {mkdtempSync,writeFileSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join,resolve} from 'node:path'
@@ -7,6 +7,7 @@ import {join,resolve} from 'node:path'
 const exe=resolve(process.argv[2]||('bin/swipe'+(process.platform==='win32'?'.exe':'')))
 const root=mkdtempSync(join(tmpdir(),'swipe-cli-'))
 const ports=[]
+let follower
 writeFileSync(join(root,'1.txt'),'hello')
 function cli(args,shouldPass=true){
   const r=spawnSync(exe,args,{cwd:root,encoding:'utf8',timeout:20000,windowsHide:true})
@@ -15,7 +16,7 @@ function cli(args,shouldPass=true){
   else assert.notEqual(r.status,0,'expected port conflict')
   return r.stdout
 }
-function start(){const out=cli(['-d','--host','127.0.0.1']);const p=Number(out.match(/^端口: (\d+)$/m)?.[1]);assert.ok(p,out);ports.push(p);return p}
+function start(){const args=['-d','--host','127.0.0.1'];if(process.env.SWIPE_TEST_PORT_BASE)args.push('-p',String(Number(process.env.SWIPE_TEST_PORT_BASE)+ports.length));const out=cli(args);const p=Number(out.match(/^端口: (\d+)$/m)?.[1]);assert.ok(p,out);ports.push(p);return p}
 try{
   const p1=start(),p2=start();assert.notEqual(p1,p2)
   cli(['-d','-p',String(p1),'--host','127.0.0.1'],false)
@@ -27,11 +28,24 @@ try{
   assert.equal(range.status,206);assert.equal(await range.text(),'ell')
   assert.equal((await fetch(origin+'/file/1.txt',{method:'PUT'})).status,405)
   assert.equal((await fetch(origin+'/_swipe/stop',{method:'POST'})).status,404)
+  const recent=cli(['logs',String(p1)])
+  assert.match(recent,/START port=/);assert.match(recent,/HTTP 206 GET/);assert.match(recent,/HTTP 405 PUT/)
+  assert.match(cli(['logs',String(p1),'-n','1']),/HTTP 404 POST/)
+  follower=spawn(exe,['logs',String(p1),'-f','-n','1'],{cwd:root,stdio:['ignore','pipe','pipe'],windowsHide:true})
+  let streamed=''; follower.stdout.setEncoding('utf8');follower.stdout.on('data',chunk=>streamed+=chunk)
+  const until=async(test)=>{for(let i=0;i<50;i++){if(test())return;await new Promise(r=>setTimeout(r,100))}throw new Error('log follow timed out: '+streamed)}
+  await until(()=>streamed.includes('HTTP 404 POST'))
+  await fetch(origin+'/file/1.txt').then(r=>r.text())
+  await until(()=>streamed.includes('HTTP 200 GET "/file/1.txt"'))
   cli(['stop',String(p1)]);ports.shift()
+  await until(()=>follower.exitCode!==null)
+  assert.match(cli(['logs',String(p1)]),/STOP port=/)
+  console.log('PASS logs tail, live follow and history after stop')
   const next=cli(['ls']);assert.ok(!next.includes(p1+'  PID')&&next.includes(p2+'  PID'))
   cli(['stop',String(p2)]);ports.shift()
   console.log('PASS CLI: cwd, multiple daemons, automatic ports, explicit conflict, list, Range, read-only, authorized stop')
 } finally {
+  if(follower&&follower.exitCode===null)follower.kill()
   for(const p of ports){try{cli(['stop',String(p)])}catch(e){console.error('cleanup:',e)}}
   rmSync(root,{recursive:true,force:true})
 }

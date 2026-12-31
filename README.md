@@ -12,6 +12,9 @@ swipe -d -p 9000         # 指定端口后台运行
 swipe ls                 # 列出所有运行中的 Swipe 实例
 swipe stop 9000          # 停止指定实例
 swipe stop --all         # 停止全部 Swipe 实例
+swipe logs 9000          # 查看最近 100 行日志（运行中或最近一次已停止）
+swipe logs 9000 -f       # 持续跟踪，Ctrl+C 只退出日志查看
+swipe logs 9000 -n 200   # 查看最近 200 行
 swipe --help
 ```
 
@@ -39,7 +42,7 @@ make test
 
 若未全局安装 Go，本 Mac 项目内有经 SHA-256 校验的本地编译器 `.toolchain/go/bin/go`，可以 `make GO=.toolchain/go/bin/go build`。可使用标准 Go GOOS/GOARCH 交叉编译；目前 Mac arm64 是实际验证运行的平台。
 
-状态及后台日志位于 OS 用户配置目录下的 `swipe/services`，而非被浏览目录。管理通过随机令牌鉴别 Swipe 实例，不会向不相关 HTTP 服务发送进程信号。
+状态及前后台日志位于 OS 用户配置目录下的 `swipe/services`，而非被浏览目录。管理通过随机令牌鉴别 Swipe 实例，不会向不相关 HTTP 服务发送进程信号。访问日志包含启动/停止、请求路径、HTTP 状态、传输字节、耗时和客户端地址，不记录请求头、认证令牌或查询参数；历史日志保存在本机。
 
 ## 测试
 

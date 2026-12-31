@@ -80,3 +80,22 @@ func TestPortLock(t *testing.T) {
 	}
 	b.Close()
 }
+
+func TestTail(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "test.log")
+	if e := os.WriteFile(p, []byte("first\nsecond\nthird\n"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	f, e := os.Open(p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer f.Close()
+	var b strings.Builder
+	if e := tail(f, 2, &b); e != nil {
+		t.Fatal(e)
+	}
+	if b.String() != "second\nthird\n" {
+		t.Fatal(b.String())
+	}
+}
