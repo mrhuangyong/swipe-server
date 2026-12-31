@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import { createServer } from 'node:http'
-import { mkdtempSync, readFileSync, rmSync, mkdirSync, existsSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, mkdirSync, existsSync, copyFileSync, chmodSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 
@@ -13,7 +13,8 @@ const os = windows ? 'windows' : process.platform
 const arch = process.arch === 'x64' ? 'amd64' : process.arch
 assert.ok(['darwin', 'linux', 'windows'].includes(os))
 assert.ok(['amd64', 'arm64'].includes(arch))
-const executable = windows ? 'swipe.exe' : 'swipe'
+const executable = windows ? 'dir-serve.exe' : 'dir-serve'
+const legacy = windows ? 'swipe.exe' : 'swipe'
 const exe = resolve(process.argv[2] || join('bin', executable))
 const root = mkdtempSync(join(tmpdir(), 'swipe-install-test-'))
 const destination = join(root, 'install with spaces')
@@ -30,10 +31,16 @@ const run = (cmd, args, env = process.env) => {
 }
 let server
 try {
+  const packageDir = join(root, 'package')
+  mkdirSync(packageDir)
+  for (const name of [legacy, executable]) {
+    copyFileSync(exe, join(packageDir, name))
+    if (!windows) chmodSync(join(packageDir, name), 0o755)
+  }
   if (windows) {
-    run('powershell.exe', [...ps, '-Command', 'Compress-Archive -LiteralPath $env:SWIPE_TEST_SOURCE -DestinationPath $env:SWIPE_TEST_ARCHIVE'], { ...process.env, SWIPE_TEST_SOURCE: exe, SWIPE_TEST_ARCHIVE: archive })
+    run('powershell.exe', [...ps, '-Command', 'Compress-Archive -Path (Join-Path $env:SWIPE_TEST_SOURCE "*") -DestinationPath $env:SWIPE_TEST_ARCHIVE'], { ...process.env, SWIPE_TEST_SOURCE: packageDir, SWIPE_TEST_ARCHIVE: archive })
   } else {
-    run('tar', ['-czf', archive, '-C', dirname(exe), basename(exe)])
+    run('tar', ['-czf', archive, '-C', packageDir, legacy, executable])
   }
   const bytes = readFileSync(archive)
   const manifest = hash(bytes) + '  ' + asset + '\n' + '0'.repeat(64) + '  some-other-asset.zip\n'
@@ -69,11 +76,16 @@ try {
   const expectInstalled = () => {
     assert.equal(hash(readFileSync(target)), hash(readFileSync(exe)))
     assert.equal(run(target, ['--version']), run(exe, ['--version']))
+    assert.equal(hash(readFileSync(join(destination, legacy))), hash(readFileSync(exe)))
+    assert.equal(run(join(destination, legacy), ['--version']), run(exe, ['--version']))
   }
+  mkdirSync(destination)
+  copyFileSync(exe, join(destination, legacy))
+  if (!windows) chmodSync(join(destination, legacy), 0o755)
   assert.match(await install(), /SHA-256 verified/)
   assert.ok(requests.includes('/latest/download/' + asset))
   expectInstalled()
-  assert.match(await install({ SWIPE_VERSION: 'v0.2.1' }), /Installed Swipe/)
+  assert.match(await install({ SWIPE_VERSION: 'v0.2.1' }), /Installed dir-serve/)
   assert.ok(requests.includes('/download/v0.2.1/' + asset))
   expectInstalled()
   corrupt = true
@@ -91,6 +103,7 @@ try {
     const extra = { HOME: home, ZDOTDIR: home, SHELL: os === 'darwin' ? '/bin/zsh' : '/bin/bash', SWIPE_INSTALL_DIR: '', SWIPE_NO_PATH: '0' }
     await install(extra)
     assert.ok(existsSync(join(home, '.local', 'bin', executable)))
+    assert.ok(existsSync(join(home, '.local', 'bin', legacy)))
     const rc = join(home, profile)
     const entry = 'export PATH="$HOME/.local/bin:$PATH" # Swipe installer'
     assert.ok(readFileSync(rc, 'utf8').includes(entry))
@@ -98,7 +111,16 @@ try {
     await install(extra)
     assert.equal(readFileSync(rc, 'utf8'), before, 'PATH entry must be idempotent')
   }
-  console.log('PASS installer: native release, version pin, path with spaces, reinstall, checksum rejection, old binary retained' + (windows ? '' : ', isolated user PATH'))
+  if (!windows) {
+    const separate = join(root, 'unrelated alias')
+    mkdirSync(separate)
+    const existing = join(separate, legacy)
+    writeFileSync(existing, '#!/bin/sh\nprintf unrelated\n', { mode: 0o755 })
+    await install({ SWIPE_INSTALL_DIR: separate })
+    assert.equal(run(existing, []), 'unrelated')
+    assert.equal(run(join(separate, executable), ['--version']), run(exe, ['--version']))
+  }
+  console.log('PASS installer: primary dir-serve, compatible swipe alias, native release, version pin, path with spaces, reinstall, checksum rejection, old binary retained' + (windows ? '' : ', isolated user PATH'))
 } finally {
   if (server) await new Promise(r => server.close(r))
   rmSync(root, { recursive: true, force: true })

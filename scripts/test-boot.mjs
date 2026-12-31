@@ -5,7 +5,7 @@ import {mkdtempSync,writeFileSync,rmSync,existsSync} from 'node:fs'
 import {tmpdir,homedir} from 'node:os'
 import {join,resolve,basename} from 'node:path'
 import net from 'node:net'
-const exe=resolve(process.argv[2]||('bin/swipe'+(process.platform==='win32'?'.exe':'')))
+const exe=resolve(process.argv[2]||('bin/dir-serve'+(process.platform==='win32'?'.exe':'')))
 const root=mkdtempSync(join(tmpdir(),'swipe-boot-'))
 writeFileSync(join(root,'1.txt'),'boot fixture')
 const socket=net.createServer()

@@ -4,7 +4,7 @@ import {mkdtempSync,writeFileSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {basename,join,resolve} from 'node:path'
 
-const exe=resolve(process.argv[2]||('bin/swipe'+(process.platform==='win32'?'.exe':'')))
+const exe=resolve(process.argv[2]||('bin/dir-serve'+(process.platform==='win32'?'.exe':'')))
 const root=mkdtempSync(join(tmpdir(),'swipe-cli-'))
 const ports=[]
 let follower

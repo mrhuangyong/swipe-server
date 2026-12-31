@@ -62,7 +62,7 @@ func compareReleaseVersions(a, b [3]int) int {
 
 func upgradeCommand(args []string) error {
 	if len(args) != 0 {
-		return errors.New("用法：swipe upgrade 或 swipe update")
+		return errors.New("用法：dir-serve upgrade 或 dir-serve update")
 	}
 	exe, err := os.Executable()
 	if err != nil {
@@ -92,7 +92,7 @@ func upgradeRequest(ctx context.Context, client *http.Client, url string) (io.Re
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "Swipe/"+buildVersion)
+	req.Header.Set("User-Agent", "dir-serve/"+buildVersion)
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
@@ -239,12 +239,13 @@ func upgradeExtract(archive, exeName string, dst io.Writer, isZip bool) error {
 		}
 	}
 	if !found {
-		return errors.New("发行包中未找到 Swipe 可执行文件")
+		return errors.New("发行包中未找到 dir-serve 可执行文件")
 	}
 	return nil
 }
 
 func upgradeExecutable(ctx context.Context, client *http.Client, target, current string, out io.Writer) error {
+	target, alias := pairedUpgradePaths(target)
 	fmt.Fprintf(out, "当前版本：v%s，正在检查 GitHub 最新版本...\n", current)
 	raw, err := upgradeRead(ctx, client, upgradeReleaseAPI)
 	if err != nil {
@@ -365,8 +366,21 @@ func upgradeExecutable(ctx context.Context, client *http.Client, target, current
 	if err != nil || compareReleaseVersions(installed, remote) != 0 {
 		return errors.New("发行包实际版本与 GitHub tag 不一致，原程序未修改")
 	}
+	aliasStage := ""
+	if alias != "" {
+		aliasStage, err = prepareUpgradeAlias(stage.Name(), alias)
+		if err != nil {
+			return fmt.Errorf("无法准备兼容命令更新，原程序未修改：%w", err)
+		}
+		defer os.Remove(aliasStage)
+	}
 	if err = replaceUpgradeExecutable(stage.Name(), target, out); err != nil {
 		return err
+	}
+	if aliasStage != "" {
+		if err = replaceUpgradeExecutable(aliasStage, alias, out); err != nil {
+			return fmt.Errorf("dir-serve 已更新，但旧 swipe 别名更新失败；请重跑安装器：%w", err)
+		}
 	}
 	fmt.Fprintf(out, "升级成功：v%s → %s\n", current, release.Tag)
 	fmt.Fprintln(out, "已运行的服务不会自动重启；重新启动相应服务后使用新版。")

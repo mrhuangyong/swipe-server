@@ -30,7 +30,7 @@ import (
 //go:embed web/dist
 var webFiles embed.FS
 
-const version = "0.2.2"
+const version = "0.3.0"
 
 var buildVersion = version
 
@@ -74,29 +74,31 @@ type config struct {
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, "swipe:", err)
+		fmt.Fprintln(os.Stderr, "dir-serve:", err)
 		os.Exit(1)
 	}
 }
 func usage() {
-	fmt.Print(`Swipe — local file browser
+	fmt.Print(`dir-serve — local file browser (formerly Swipe)
 
-  swipe [目录]            前台运行（默认当前目录）
-  swipe -d [目录]         后台运行
-  swipe --boot [目录]     后台运行并设置开机登录启动
-  swipe boot 9000         给已有服务设置自启动
-  swipe unboot 9000       取消自启动（不停止）
-  swipe restore [端口]    启动已保存的自启动服务
-  swipe -p 9000 [目录]    指定端口
-  swipe -d --download    后台运行，允许下载（默认关闭）
-  swipe -d -t "我的素材库"  设置网站名称
-  swipe ls                查看服务及自启动状态
-  swipe upgrade           检查并升级到最新版本
-  swipe update            同 upgrade
-  swipe stop 9000         停止指定端口
-  swipe stop --all        停止全部 swipe 服务
-  swipe logs 9000         查看指定服务最近日志
-  swipe logs 9000 -f      实时跟踪日志
+  dir-serve [目录]            前台运行（默认当前目录）
+  dir-serve -d [目录]         后台运行
+  dir-serve --boot [目录]     后台运行并设置开机登录启动
+  dir-serve boot 9000         给已有服务设置自启动
+  dir-serve unboot 9000       取消自启动（不停止）
+  dir-serve restore [端口]    启动已保存的自启动服务
+  dir-serve -p 9000 [目录]    指定端口
+  dir-serve -d --download    后台运行，允许下载（默认关闭）
+  dir-serve -d -t "我的素材库"  设置网站名称
+  dir-serve ls                查看服务及自启动状态
+  dir-serve upgrade           检查并升级到最新版本
+  dir-serve update            同 upgrade
+  dir-serve stop 9000         停止指定端口
+  dir-serve stop --all        停止全部服务（保留自启动）
+  dir-serve remove <端口>     停止并删除指定服务及自启动配置
+  dir-serve remove -a        停止并删除全部服务及自启动配置
+  dir-serve logs 9000         查看指定服务最近日志
+  dir-serve logs 9000 -f      实时跟踪日志
 
 选项：-d, --boot, -p PORT, -t TITLE, --download, --host ADDRESS, --hidden, --help, --version
 默认监听 0.0.0.0，默认端口 8080；默认端口被占用自动顺延。
@@ -108,11 +110,13 @@ func run(args []string) error {
 		switch args[0] {
 		case "ls":
 			if len(args) != 1 {
-				return errors.New("用法：swipe ls")
+				return errors.New("用法：dir-serve ls")
 			}
 			return listServices()
 		case "stop":
 			return stopServices(args[1:])
+		case "remove":
+			return removeServices(args[1:])
 		case "logs":
 			return logsCommand(args[1:])
 		case "boot":
@@ -132,7 +136,7 @@ func run(args []string) error {
 		}
 	}
 	c := config{port: defaultPort, host: "0.0.0.0"}
-	f := flag.NewFlagSet("swipe", flag.ContinueOnError)
+	f := flag.NewFlagSet("dir-serve", flag.ContinueOnError)
 	f.SetOutput(io.Discard)
 	f.IntVar(&c.port, "p", defaultPort, "")
 	f.StringVar(&c.host, "host", "0.0.0.0", "")
@@ -376,7 +380,7 @@ func listen(c config) (net.Listener, int, *os.File, error) {
 	for p := c.port; p <= 65535 && p < c.port+100; p++ {
 		if r, ok := reserved[p]; ok && !r.matches(c) {
 			if c.explicit {
-				return nil, 0, nil, fmt.Errorf("端口 %d 已保留给自启动服务；请使用 swipe restore %d 或先 swipe unboot %d", p, p, p)
+				return nil, 0, nil, fmt.Errorf("端口 %d 已保留给自启动服务；请使用 dir-serve restore %d 或先 dir-serve unboot %d", p, p, p)
 			}
 			continue
 		}
@@ -406,7 +410,7 @@ func listen(c config) (net.Listener, int, *os.File, error) {
 	return nil, 0, nil, errors.New("没有可用端口")
 }
 func printService(s service) {
-	fmt.Printf("Swipe · %s\n目录: %s\n端口: %d\n", buildVersion, s.Root, s.Port)
+	fmt.Printf("dir-serve · %s\n目录: %s\n端口: %d\n", buildVersion, s.Root, s.Port)
 	if s.Host == "0.0.0.0" || s.Host == "::" {
 		fmt.Println("提示：局域网免密只读访问，请仅共享可信目录。")
 	}
@@ -422,7 +426,7 @@ func printService(s service) {
 		fmt.Println("下载: 关闭")
 	}
 	if s.Background {
-		fmt.Println("后台运行 · 停止: swipe stop " + strconv.Itoa(s.Port))
+		fmt.Println("后台运行 · 停止: dir-serve stop " + strconv.Itoa(s.Port))
 	} else {
 		fmt.Println("Ctrl+C 停止")
 	}
@@ -543,15 +547,36 @@ func listServices() error {
 	}
 	rows := serviceRows(ss, records)
 	if len(rows) == 1 {
-		fmt.Println("没有运行或配置自启动的 swipe 服务")
+		fmt.Println("没有运行或配置自启动的 dir-serve 服务")
 		return nil
 	}
 	renderTable(os.Stdout, rows)
 	return nil
 }
+func stopService(s service) error {
+	if !control(s, "stop") && healthy(s) {
+		return fmt.Errorf("未能停止端口 %d", s.Port)
+	}
+	for i := 0; i < 30 && healthy(s); i++ {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if healthy(s) {
+		return fmt.Errorf("端口 %d 尚未退出", s.Port)
+	}
+	if d, e := stateDir(); e == nil {
+		for i := 0; i < 35; i++ {
+			if _, e = os.Stat(servicePath(d, s.ID)); os.IsNotExist(e) {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	fmt.Printf("已停止 %d  %s\n", s.Port, s.Root)
+	return nil
+}
 func stopServices(args []string) error {
 	if len(args) != 1 {
-		return errors.New("用法：swipe stop <端口> 或 swipe stop --all")
+		return errors.New("用法：dir-serve stop <端口> 或 dir-serve stop --all")
 	}
 	ss, e := activeServices()
 	if e != nil {
@@ -568,33 +593,18 @@ func stopServices(args []string) error {
 	n := 0
 	for _, s := range ss {
 		if all || s.Port == p {
-			if !control(s, "stop") {
-				return fmt.Errorf("未能停止端口 %d", s.Port)
+			if e := stopService(s); e != nil {
+				return e
 			}
-			for i := 0; i < 30 && healthy(s); i++ {
-				time.Sleep(100 * time.Millisecond)
-			}
-			if healthy(s) {
-				return fmt.Errorf("端口 %d 尚未退出", s.Port)
-			}
-			if d, e := stateDir(); e == nil {
-				for i := 0; i < 35; i++ {
-					if _, e = os.Stat(servicePath(d, s.ID)); os.IsNotExist(e) {
-						break
-					}
-					time.Sleep(100 * time.Millisecond)
-				}
-			}
-			fmt.Printf("已停止 %d  %s\n", s.Port, s.Root)
 			n++
 		}
 	}
 	if n == 0 {
 		if all {
-			fmt.Println("没有运行中的 swipe 服务")
+			fmt.Println("没有运行中的 dir-serve 服务")
 			return nil
 		}
-		return fmt.Errorf("端口 %d 没有 swipe 服务", p)
+		return fmt.Errorf("端口 %d 没有 dir-serve 服务", p)
 	}
 	return nil
 }

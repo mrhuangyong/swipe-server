@@ -24,7 +24,7 @@ func replaceUpgradeExecutable(stage, target string, out io.Writer) error {
 		return err
 	}
 	if err = os.Rename(target, backup); err != nil {
-		return fmt.Errorf("无法替换 Windows 程序；请先停止相关 Swipe 服务后重试（原程序未修改）：%w", err)
+		return fmt.Errorf("无法替换 Windows 程序；请先停止相关 dir-serve 服务后重试（原程序未修改）：%w", err)
 	}
 	if err = os.Rename(stage, target); err != nil {
 		if rollback := os.Rename(backup, target); rollback != nil {

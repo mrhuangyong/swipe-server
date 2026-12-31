@@ -1,8 +1,8 @@
 #!/bin/sh
-# Install the latest Swipe release for the current macOS/Linux architecture.
+# Install the latest dir-serve release for the current macOS/Linux architecture.
 set -eu
 
-fail() { printf 'Swipe install: %s\n' "$*" >&2; exit 1; }
+fail() { printf 'dir-serve install: %s\n' "$*" >&2; exit 1; }
 
 case "$(uname -s)" in
   Darwin) os=darwin ;;
@@ -41,7 +41,8 @@ asset="swipe-$os-$arch.tar.gz"
 dir="${SWIPE_INSTALL_DIR:-$HOME/.local/bin}"
 tmp="$(mktemp -d)"
 stage=
-cleanup() { rm -rf "$tmp"; if [ -n "$stage" ]; then rm -f "$stage"; fi; }
+alias_tmp=
+cleanup() { rm -rf "$tmp"; if [ -n "$stage" ]; then rm -f "$stage"; fi; if [ -n "$alias_tmp" ]; then rm -rf "$alias_tmp"; fi; }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 download() { curl --fail --silent --show-error --location --retry 3 --connect-timeout 15 --output "$2" "$1"; }
@@ -57,7 +58,7 @@ actual="$(checksum "$tmp/$asset")"
 printf 'SHA-256 verified.\n'
 
 mkdir -p "$dir"
-target="$dir/swipe"
+target="$dir/dir-serve"
 [ ! -d "$target" ] || fail "$target is a directory."
 stage="$(mktemp "$dir/.swipe-install.XXXXXXXX")"
 # Extract only the executable, never arbitrary archive paths.
@@ -67,7 +68,21 @@ chmod 755 "$stage"
 installed_version="$("$stage" --version)" || fail 'The downloaded executable could not run.'
 mv -f "$stage" "$target"
 stage=
-printf 'Installed Swipe %s at %s\n' "$installed_version" "$target"
+printf 'Installed dir-serve %s at %s\n' "$installed_version" "$target"
+# Preserve the old command and native login-hook paths. Never clobber an
+# unrelated executable that also happens to be named swipe.
+legacy="$dir/swipe"
+if [ ! -e "$legacy" ] && [ ! -L "$legacy" ] || \
+   { [ -L "$legacy" ] && [ "$(readlink "$legacy")" = dir-serve ]; } || \
+   { [ -f "$legacy" ] && "$legacy" --help 2>/dev/null | grep -q 'local file browser'; }; then
+  alias_tmp="$(mktemp -d "$dir/.dir-serve-alias.XXXXXXXX")"
+  ln -s dir-serve "$alias_tmp/swipe"
+  mv -f "$alias_tmp/swipe" "$legacy"
+  rmdir "$alias_tmp"
+  alias_tmp=
+else
+  printf 'Existing unrelated swipe command left unchanged: %s\n' "$legacy" >&2
+fi
 
 # User-local install, no sudo. A piped script cannot change its parent shell.
 if [ "${SWIPE_NO_PATH:-0}" != 1 ]; then
@@ -99,4 +114,4 @@ if [ "${SWIPE_NO_PATH:-0}" != 1 ]; then
       ;;
   esac
 fi
-printf 'Run swipe --help to get started. Re-run this installer to upgrade.\n'
+printf 'Run dir-serve --help to get started. Use dir-serve upgrade or update to upgrade.\n'

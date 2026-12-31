@@ -4,14 +4,15 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import { createServer } from 'node:http'
-import { mkdtempSync, readFileSync, copyFileSync, chmodSync, rmSync, mkdirSync } from 'node:fs'
+import { mkdtempSync, readFileSync, copyFileSync, chmodSync, rmSync, mkdirSync, linkSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 
 const windows = process.platform === 'win32'
 const platform = windows ? 'windows' : process.platform
 const arch = process.arch === 'x64' ? 'amd64' : process.arch
-const executable = windows ? 'swipe.exe' : 'swipe'
+const executable = windows ? 'dir-serve.exe' : 'dir-serve'
+const legacy = windows ? 'swipe.exe' : 'swipe'
 const exe = resolve(process.argv[2] || join('bin', executable))
 const root = mkdtempSync(join(tmpdir(), 'swipe-upgrade-'))
 const asset = 'swipe-' + platform + '-' + arch + (windows ? '.zip' : '.tar.gz')
@@ -27,10 +28,16 @@ let server
 try {
   const current = run(exe, ['--version'])
   assert.match(current, /^\d+\.\d+\.\d+$/)
+  const packageDir = join(root, 'package')
+  mkdirSync(packageDir)
+  for (const name of [legacy, executable]) {
+    copyFileSync(exe, join(packageDir, name))
+    if (!windows) chmodSync(join(packageDir, name), 0o755)
+  }
   if (windows) {
-    run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Compress-Archive -LiteralPath $env:SWIPE_TEST_SOURCE -DestinationPath $env:SWIPE_TEST_ARCHIVE'], { ...process.env, SWIPE_TEST_SOURCE: exe, SWIPE_TEST_ARCHIVE: archive })
+    run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Compress-Archive -Path (Join-Path $env:SWIPE_TEST_SOURCE "*") -DestinationPath $env:SWIPE_TEST_ARCHIVE'], { ...process.env, SWIPE_TEST_SOURCE: packageDir, SWIPE_TEST_ARCHIVE: archive })
   } else {
-    run('tar', ['-czf', archive, '-C', dirname(exe), basename(exe)])
+    run('tar', ['-czf', archive, '-C', packageDir, legacy, executable])
   }
   const bytes = readFileSync(archive)
   const checksum = hash(bytes) + '  ' + asset + '\n'
@@ -61,7 +68,12 @@ try {
     mkdirSync(dir)
     const p = join(dir, executable)
     copyFileSync(old, p)
-    if (!windows) chmodSync(p, 0o755)
+    if (!windows) {
+      chmodSync(p, 0o755)
+      symlinkSync(executable, join(dir, legacy))
+    } else {
+      try { linkSync(p, join(dir, legacy)) } catch { copyFileSync(p, join(dir, legacy)) }
+    }
     return p
   }
   async function call(target, command, success = true) {
@@ -78,6 +90,7 @@ try {
   const retained = target => {
     assert.equal(hash(readFileSync(target)), oldHash)
     assert.equal(run(target, ['--version']), '0.0.1')
+    assert.equal(run(join(dirname(target), legacy), ['--version']), '0.0.1')
   }
   const target = fresh('path with spaces')
   const other = fresh('update alias')
@@ -105,14 +118,16 @@ try {
   assert.match(await call(target, 'upgrade', false), /实际版本与 GitHub tag 不一致/)
   retained(target)
   tag = 'v' + current
-  for (const [bin, command] of [[target, 'upgrade'], [other, 'update']]) {
-    const output = await call(bin, command)
+  for (const [bin, command, via] of [[target, 'upgrade', target], [other, 'update', join(dirname(other), legacy)]]) {
+    const output = await call(via, command)
     assert.match(output, /SHA-256 校验通过/)
     assert.match(output, /升级成功/)
     assert.equal(run(bin, ['--version']), current)
     assert.equal(hash(readFileSync(bin)), hash(readFileSync(exe)))
+    assert.equal(run(join(dirname(bin), legacy), ['--version']), current)
+    assert.equal(hash(readFileSync(join(dirname(bin), legacy))), hash(readFileSync(exe)))
   }
-  console.log('PASS updater: both real commands, same-version and downgrade no-op, corrupt/missing checksum and wrong version preserve old binary, verified self-replacement')
+  console.log('PASS updater: primary and legacy aliases synchronized, both real commands, same-version and downgrade no-op, corrupt/missing checksum and wrong version preserve old binary, verified self-replacement')
 } finally {
   if (server) await new Promise(r => server.close(r))
   rmSync(root, { recursive: true, force: true, maxRetries: 4, retryDelay: 200 })

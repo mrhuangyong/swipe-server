@@ -1,4 +1,4 @@
-# Install the latest Swipe release for Windows x64/ARM64 (PowerShell 5.1+).
+# Install the latest dir-serve release for Windows x64/ARM64 (PowerShell 5.1+).
 & {
     $ErrorActionPreference = 'Stop'
     if ($env:OS -ne 'Windows_NT') { throw 'On macOS/Linux, use install.sh.' }
@@ -24,6 +24,9 @@
     $stage = $null
     $backup = $null
     $replaced = $false
+    $aliasStage = $null
+    $aliasBackup = $null
+    $aliasReplaced = $false
     $oldTls = [Net.ServicePointManager]::SecurityProtocol
     try {
         # PowerShell 5.1 may not enable TLS 1.2 by default.
@@ -45,7 +48,7 @@
         Write-Host 'SHA-256 verified.'
 
         [void][IO.Directory]::CreateDirectory($dir)
-        $target = Join-Path $dir 'swipe.exe'
+        $target = Join-Path $dir 'dir-serve.exe'
         $stage = Join-Path $dir ('.swipe-install-' + [Guid]::NewGuid().ToString('N') + '.exe')
         # Extract only the exact executable, not arbitrary archive paths.
         Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -62,7 +65,24 @@
             try { [IO.File]::Replace($stage, $target, $backup); $replaced = $true }
             catch { throw "Could not replace $target. If Swipe is running, stop it first and retry. $($_.Exception.Message)" }
         } else { [IO.File]::Move($stage, $target) }
-        Write-Host "Installed Swipe $installedVersion at $target"
+        Write-Host "Installed dir-serve $installedVersion at $target"
+        $legacy = Join-Path $dir 'swipe.exe'
+        $owned = -not [IO.File]::Exists($legacy) -and -not [IO.Directory]::Exists($legacy)
+        if ([IO.File]::Exists($legacy)) {
+            try { $owned = ((& $legacy --help 2>$null | Out-String) -match 'local file browser') } catch { $owned = $false }
+        }
+        if ($owned) {
+            $aliasStage = Join-Path $dir ('.dir-serve-alias-' + [Guid]::NewGuid().ToString('N') + '.exe')
+            try { New-Item -ItemType HardLink -Path $aliasStage -Target $target -ErrorAction Stop | Out-Null }
+            catch { [IO.File]::Copy($target, $aliasStage, $false) }
+            try {
+                if ([IO.File]::Exists($legacy)) {
+                    $aliasBackup = Join-Path $dir ('.dir-serve-alias-backup-' + [Guid]::NewGuid().ToString('N') + '.exe')
+                    [IO.File]::Replace($aliasStage, $legacy, $aliasBackup)
+                    $aliasReplaced = $true
+                } else { [IO.File]::Move($aliasStage, $legacy) }
+            } catch { Write-Warning "dir-serve installed but swipe alias could not be replaced. Stop old services and run the installer again. $($_.Exception.Message)" }
+        } else { Write-Warning "Existing unrelated swipe command left unchanged: $legacy" }
 
         if ($env:SWIPE_NO_PATH -ne '1') {
             $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
@@ -75,7 +95,7 @@
             }
             Write-Host 'User PATH configured. Open a new terminal if needed.'
         }
-        Write-Host 'Run swipe --help to get started. Re-run this installer to upgrade.'
+        Write-Host 'Run dir-serve --help to get started. Use dir-serve upgrade or update to upgrade.'
     } finally {
         [Net.ServicePointManager]::SecurityProtocol = $oldTls
         if ($stage -and [IO.File]::Exists($stage)) { Remove-Item -LiteralPath $stage -Force -ErrorAction SilentlyContinue }
@@ -83,6 +103,8 @@
         if ($replaced -and $backup -and [IO.File]::Exists($backup)) {
             Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue
         }
+        if ($aliasStage -and [IO.File]::Exists($aliasStage)) { Remove-Item -LiteralPath $aliasStage -Force -ErrorAction SilentlyContinue }
+        if ($aliasReplaced -and $aliasBackup -and [IO.File]::Exists($aliasBackup)) { Remove-Item -LiteralPath $aliasBackup -Force -ErrorAction SilentlyContinue }
         if ([IO.Directory]::Exists($tmp)) { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }

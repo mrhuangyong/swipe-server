@@ -102,7 +102,7 @@ func logsCommand(args []string) error {
 		default:
 			n, e := strconv.Atoi(a)
 			if e != nil || n < 1 || n > 65535 || port != 0 {
-				return errors.New("用法：swipe logs <端口> [-f] [-n 行数]")
+				return errors.New("用法：dir-serve logs <端口> [-f] [-n 行数]")
 			}
 			port = n
 		}
@@ -113,7 +113,7 @@ func logsCommand(args []string) error {
 			return e
 		}
 		if len(ss) != 1 {
-			return errors.New("请指定端口：swipe logs <端口> [-f]")
+			return errors.New("请指定端口：dir-serve logs <端口> [-f]")
 		}
 		port = ss[0].Port
 	}

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-BIN="$ROOT/bin/swipe"
+BIN="$ROOT/bin/dir-serve"
 FIXTURE="$(mktemp -d /tmp/swipe-smoke.XXXXXX)"
 OUT="$(mktemp -d /tmp/swipe-visual.XXXXXX)"
 PORT=""

@@ -174,7 +174,7 @@ func enableBoot(s service) error {
 }
 func parseBootPort(args []string, command string) (int, error) {
 	if len(args) != 1 {
-		return 0, fmt.Errorf("用法：swipe %s <端口>", command)
+		return 0, fmt.Errorf("用法：dir-serve %s <端口>", command)
 	}
 	p, e := strconv.Atoi(args[0])
 	if e != nil || p < 1 || p > 65535 {
@@ -200,7 +200,7 @@ func bootCommand(args []string) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("端口 %d 没有运行中的 swipe 服务；已保存的服务可用 swipe restore %d 启动", p, p)
+	return fmt.Errorf("端口 %d 没有运行中的 dir-serve 服务；已保存的服务可用 dir-serve restore %d 启动", p, p)
 }
 func unbootCommand(args []string) error {
 	p, e := parseBootPort(args, "unboot")
@@ -257,7 +257,7 @@ func restoreCommand(args []string) error {
 				live = true
 				actual := recordFromService(s)
 				if actual != r {
-					errs = append(errs, fmt.Errorf("端口 %d 正被另一项 Swipe 配置占用", r.Port))
+					errs = append(errs, fmt.Errorf("端口 %d 正被另一项 dir-serve 配置占用", r.Port))
 				} else {
 					fmt.Printf("%d 已运行，跳过\n", r.Port)
 				}
@@ -275,7 +275,7 @@ func restoreCommand(args []string) error {
 		return fmt.Errorf("端口 %d 无自启动配置", p)
 	}
 	if !found {
-		fmt.Println("没有配置自启动的 swipe 服务")
+		fmt.Println("没有配置自启动的 dir-serve 服务")
 	}
 	return errors.Join(errs...)
 }
