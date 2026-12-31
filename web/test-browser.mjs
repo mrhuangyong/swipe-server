@@ -8,7 +8,15 @@ const context=await browser.newContext({viewport:{width:390,height:844},deviceSc
 const page=await context.newPage();const errs=[];page.on('pageerror',e=>errs.push(String(e)));page.on('console',m=>{if(m.type()==='error')console.log('console error:',m.text())})
 const base=process.env.SWIPE_TEST_URL||'http://127.0.0.1:18982/'
 const cd=await context.newCDPSession(page)
-async function swipe(y1,y2){await cd.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:195,y:y1}]});for(let i=1;i<=10;i++){await cd.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:195,y:y1+(y2-y1)*i/10}]});await page.waitForTimeout(18)}await cd.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await page.waitForTimeout(500)}
+async function swipe(y1,y2,hold=0){await cd.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:195,y:y1}]});if(hold)await page.waitForTimeout(hold);for(let i=1;i<=10;i++){await cd.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:195,y:y1+(y2-y1)*i/10}]});await page.waitForTimeout(18)}await cd.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await page.waitForTimeout(500)}
+async function textSelection(locator,expected){
+ const result=await locator.evaluate(el=>{
+  const doc=el.ownerDocument,selection=doc.getSelection(),range=doc.createRange();
+  range.selectNodeContents(el);selection.removeAllRanges();selection.addRange(range);
+  const permitted=el.dispatchEvent(new doc.defaultView.MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
+  return {permitted,text:selection.toString()}
+ });assert.equal(result.permitted,true,'native text context menu must not be blocked');assert.equal(result.text,expected)
+}
 const title=()=>page.locator('.preview-title strong').innerText()
 const clickFile=async(name)=>{await page.locator('[data-path="'+name+'"]').click();await page.locator('.preview-title strong').waitFor();assert.equal(await title(),name)}
 const back=async()=>{await page.getByRole('button',{name:'返回文件列表'}).click();await page.locator('.file-item').first().waitFor()}
@@ -18,13 +26,22 @@ try{
  const names=await page.locator('.file-item .file-details strong').allTextContents();assert.deepEqual(names.slice(1,7),['1.mp4','2.mp4','3.mp4','10.mp4','11.mp4','20.mp4']);console.log('PASS natural sorted file list')
  await page.screenshot({path:join(output,'mobile-grid.png')}).catch(()=>{})
  await clickFile('1.mp4');await page.locator('video').waitFor();assert.equal(await page.getByRole('link',{name:'下载',exact:true}).count(),0);assert.equal(await page.locator('video').getAttribute('controlslist'),'nodownload');await page.waitForFunction(()=>document.querySelector('video')?.readyState>=2);assert.ok(await page.locator('video').evaluate(v=>v.duration>0));await swipe(590,180);assert.equal(await title(),'2.mp4');await page.waitForFunction(()=>{const v=document.querySelector('video');return v&&v.currentTime>0&&!v.paused});await swipe(180,590);assert.equal(await title(),'1.mp4');await page.waitForFunction(()=>{const v=document.querySelector('video');return v&&v.currentTime>0&&!v.paused});assert.ok(await page.evaluate(()=>window.swipeTransitions.some(x=>x.includes('swipe-forward-enter-active'))&&window.swipeTransitions.some(x=>x.includes('swipe-backward-enter-active'))));console.log('PASS real video load + up/down touchscreen switching + direction-aware transition')
- await back();await clickFile('21.png');await page.locator('.media-image').waitFor();await page.waitForFunction(()=>document.querySelector('.media-image')?.complete);await swipe(650,200);assert.equal(await title(),'22.md');await page.locator('.markdown h1').waitFor();console.log('PASS mixed image to Markdown')
+ await back();await clickFile('21.png');await page.locator('.media-image').waitFor();await page.waitForFunction(()=>document.querySelector('.media-image')?.complete);assert.equal(await page.locator('.media-image').evaluate(el=>el.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))),false);await swipe(650,200);assert.equal(await title(),'22.md');await page.locator('.markdown h1').waitFor();console.log('PASS mixed image to Markdown')
+ await textSelection(page.locator('.markdown h1'),'Long document');await page.evaluate(()=>getSelection().removeAllRanges());
  const pane=page.locator('.preview-pane');let bounds=await pane.evaluate(e=>({top:e.scrollTop,max:e.scrollHeight-e.clientHeight}));assert.ok(bounds.max>1000)
  await swipe(650,230);assert.equal(await title(),'22.md');assert.ok((await pane.evaluate(e=>e.scrollTop))>0)
  await pane.evaluate(e=>{e.scrollTop=e.scrollHeight-e.clientHeight-100});await page.waitForTimeout(300)
  await swipe(650,200);assert.equal(await title(),'22.md');await page.waitForTimeout(800);assert.ok((await pane.evaluate(e=>e.scrollHeight-e.clientHeight-e.scrollTop))<5)
- await swipe(650,200);assert.equal(await title(),'23.txt');console.log('PASS long Markdown normal scroll, first edge touch stays, next gesture switches'); await swipe(180,650);assert.equal(await title(),'22.md');await page.locator('.markdown h1').waitFor();await page.waitForTimeout(150);assert.ok((await pane.evaluate(e=>e.scrollHeight-e.clientHeight-e.scrollTop))<5);console.log('PASS previous document returns to bottom')
- await back();await clickFile('24.html');await page.frameLocator('iframe').locator('h1').waitFor();await page.frameLocator('iframe').locator('body').evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));await page.waitForTimeout(300);await swipe(650,200);assert.equal(await title(),'25.bin');console.log('PASS static HTML iframe boundary gesture')
+ await swipe(650,200);assert.equal(await title(),'23.txt');console.log('PASS long Markdown normal scroll, first edge touch stays, next gesture switches');
+ await page.locator('.plain-text').waitFor();await textSelection(page.locator('.plain-text'),'Hello short text');
+ await page.evaluate(()=>{window.copiedSelection='';document.addEventListener('copy',()=>{window.copiedSelection=getSelection()?.toString()||''},{once:true})});
+ await page.keyboard.press('ControlOrMeta+c');await page.waitForFunction(()=>window.copiedSelection==='Hello short text');
+ await swipe(650,200);assert.equal(await title(),'23.txt','selection adjustment must not switch file');
+ await page.evaluate(()=>getSelection().removeAllRanges());
+ await swipe(500,200,500);assert.equal(await title(),'23.txt','long press before drag must not switch file');
+ await page.evaluate(()=>getSelection().removeAllRanges());console.log('PASS text native menu, copy event, selection gestures, and download restriction independence');
+ await swipe(180,650);assert.equal(await title(),'22.md');await page.locator('.markdown h1').waitFor();await page.waitForTimeout(150);assert.ok((await pane.evaluate(e=>e.scrollHeight-e.clientHeight-e.scrollTop))<5);console.log('PASS previous document returns to bottom')
+ await back();await clickFile('24.html');await page.frameLocator('iframe').locator('h1').waitFor();await textSelection(page.frameLocator('iframe').locator('h1'),'HTML preview');await page.frameLocator('iframe').locator('body').evaluate(()=>getSelection().removeAllRanges());await page.frameLocator('iframe').locator('body').evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));await page.waitForTimeout(300);await swipe(650,200);assert.equal(await title(),'25.bin');console.log('PASS static HTML iframe boundary gesture')
  await back();await clickFile('26.pdf');await page.locator('.pdf-page').first().waitFor({timeout:15000});assert.equal(await page.locator('.pdf-page').count(),3);await page.waitForFunction(()=>document.querySelector('canvas')?.width>10);console.log('PASS PDF 3 pages rendered');
  await page.screenshot({path:join(output,'mobile-pdf.png')}).catch(()=>{})
  await back();await clickFile('21.png');await page.getByRole('button',{name:'目录树',exact:true}).click();

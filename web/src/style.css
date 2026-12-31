@@ -31,3 +31,6 @@
 .tree-label,.root-row strong{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.tree-file-icon{min-width:24px;font-size:11px;font-weight:700;color:#7185a8;text-align:center;flex:none}.tree-current-mark{font-size:9px;color:#2860c8}.tree-row.current{background:#e3edfd;color:#245ac5;font-weight:600}.tree-row.current .tree-file-icon{color:#245ac5}
 .tree-message{font-size:12px;color:#8995a7;padding:9px 12px}.tree-error{color:#8a4d36;background:#fff2e8;margin:0;padding:12px 16px;font-size:13px;flex:none}
 .tree-enter-active,.tree-leave-active{transition:opacity .22s}.tree-enter-active .tree-drawer,.tree-leave-active .tree-drawer{transition:transform .24s cubic-bezier(.22,.68,.21,1)}.tree-enter-from,.tree-leave-to{opacity:0}.tree-enter-from .tree-drawer,.tree-leave-to .tree-drawer{transform:translateX(-100%)}
+
+/* Native selection/copy must stay available even with downloads disabled. */
+.reading{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}

@@ -30,7 +30,7 @@ import (
 //go:embed web/dist
 var webFiles embed.FS
 
-const version = "0.3.0"
+const version = "0.3.1"
 
 var buildVersion = version
 
