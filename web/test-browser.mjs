@@ -13,10 +13,11 @@ const title=()=>page.locator('.preview-title strong').innerText()
 const clickFile=async(name)=>{await page.locator('[data-path="'+name+'"]').click();await page.locator('.preview-title strong').waitFor();assert.equal(await title(),name)}
 const back=async()=>{await page.getByRole('button',{name:'返回文件列表'}).click();await page.locator('.file-item').first().waitFor()}
 try{
- await page.goto(base);await page.locator('.file-item').first().waitFor();assert.equal(await page.title(),'Swipe')
+ await page.goto(base);await page.locator('.file-item').first().waitFor();
+ await page.evaluate(()=>{window.swipeTransitions=[];document.addEventListener('transitionrun',e=>{if(e.propertyName==='transform'&&e.target instanceof HTMLElement&&e.target.classList.contains('preview-pane'))window.swipeTransitions.push(e.target.className)})});assert.equal(await page.title(),'Swipe')
  const names=await page.locator('.file-item .file-details strong').allTextContents();assert.deepEqual(names.slice(1,7),['1.mp4','2.mp4','3.mp4','10.mp4','11.mp4','20.mp4']);console.log('PASS natural sorted file list')
  await page.screenshot({path:join(output,'mobile-grid.png')}).catch(()=>{})
- await clickFile('1.mp4');await page.locator('video').waitFor();await page.waitForFunction(()=>document.querySelector('video')?.readyState>=2);assert.ok(await page.locator('video').evaluate(v=>v.duration>0));await swipe(590,180);assert.equal(await title(),'2.mp4');await swipe(180,590);assert.equal(await title(),'1.mp4');console.log('PASS real video load + up/down touchscreen switching')
+ await clickFile('1.mp4');await page.locator('video').waitFor();await page.waitForFunction(()=>document.querySelector('video')?.readyState>=2);assert.ok(await page.locator('video').evaluate(v=>v.duration>0));await swipe(590,180);assert.equal(await title(),'2.mp4');await swipe(180,590);assert.equal(await title(),'1.mp4');assert.ok(await page.evaluate(()=>window.swipeTransitions.some(x=>x.includes('swipe-forward-enter-active'))&&window.swipeTransitions.some(x=>x.includes('swipe-backward-enter-active'))));console.log('PASS real video load + up/down touchscreen switching + direction-aware transition')
  await back();await clickFile('21.png');await page.locator('.media-image').waitFor();await page.waitForFunction(()=>document.querySelector('.media-image')?.complete);await swipe(650,200);assert.equal(await title(),'22.md');await page.locator('.markdown h1').waitFor();console.log('PASS mixed image to Markdown')
  const pane=page.locator('.preview-pane');let bounds=await pane.evaluate(e=>({top:e.scrollTop,max:e.scrollHeight-e.clientHeight}));assert.ok(bounds.max>1000)
  await swipe(650,230);assert.equal(await title(),'22.md');assert.ok((await pane.evaluate(e=>e.scrollTop))>0)

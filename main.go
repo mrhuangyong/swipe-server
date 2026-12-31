@@ -30,7 +30,7 @@ import (
 //go:embed web/dist
 var webFiles embed.FS
 
-const version = "0.1.1"
+const version = "0.1.2"
 const defaultPort = 8080
 
 type service struct {
