@@ -30,12 +30,16 @@ try{
  await back();await clickFile('21.png');await page.getByRole('button',{name:'目录树',exact:true}).click();
  await page.locator('[data-tree-path="21.png"][aria-selected="true"]').waitFor();
  await page.locator('[data-tree-path="sub"]').click();await page.locator('[data-tree-path="sub/1.txt"]').click();
- assert.equal(await title(),'1.txt');await page.getByText('Nested',{exact:true}).waitFor();await page.waitForTimeout(300);
+ await page.locator('.preview-title strong').filter({hasText:'1.txt'}).waitFor();assert.equal(await title(),'1.txt');await page.getByText('Nested',{exact:true}).waitFor();assert.match(await page.locator('.preview-title small').innerText(),/\/ 2 ·/);await page.waitForTimeout(300);
  await page.getByRole('button',{name:'目录树',exact:true}).click();
  await page.locator('[data-tree-path="sub/1.txt"][aria-selected="true"]').waitFor();await page.locator('[data-tree-path="1.mp4"]').click();
- assert.equal(await title(),'1.mp4');await page.waitForFunction(()=>{const v=document.querySelector('video');return v&&v.currentTime>0&&!v.paused});
+ await page.locator('.preview-title strong').filter({hasText:'1.mp4'}).waitFor();assert.equal(await title(),'1.mp4');await page.waitForFunction(()=>{const v=document.querySelector('video');return v&&v.currentTime>0&&!v.paused});
  console.log('PASS preview drawer: current highlight, lazy expand, cross-directory direct switch and autoplay')
- await back();await page.getByRole('button',{name:'设置'}).click();await page.getByText('包含子目录',{exact:true}).click();await page.getByRole('button',{name:'关闭设置'}).click();await page.locator('[data-path="sub/1.txt"]').waitFor();console.log('PASS recursive view')
+ await back();await page.getByRole('button',{name:'设置'}).click();await page.getByText('包含子目录',{exact:true}).click();await page.getByRole('button',{name:'关闭设置'}).click();await page.locator('[data-path="sub/1.txt"]').waitFor();
+ const recursivePaths=await page.locator('.file-item[data-path]').evaluateAll(items=>items.map(x=>x.getAttribute('data-path')).filter(x=>x!=='sub'));const nextRecursive=recursivePaths[recursivePaths.indexOf('sub/1.txt')+1].split('/').at(-1);
+ await clickFile('21.png');await page.getByRole('button',{name:'目录树',exact:true}).click();await page.locator('[data-tree-path="sub"]').click();await page.locator('[data-tree-path="sub/1.txt"]').click();
+ await page.locator('.preview-title strong').filter({hasText:'1.txt'}).waitFor();await page.getByText('Nested',{exact:true}).waitFor();assert.match(await page.locator('.preview-title small').innerText(),new RegExp('/ '+recursivePaths.length+' ·'));
+ await page.waitForTimeout(350);await swipe(650,200);assert.equal(await title(),nextRecursive);await back();console.log('PASS recursive tree selection preserves the original swipe pool')
  const desktop=await browser.newPage({viewport:{width:1280,height:800}});await desktop.goto(base);await desktop.locator('.file-item').first().waitFor();await desktop.screenshot({path:join(output,'desktop-grid.png')}).catch(()=>{});await desktop.locator('[data-path="1.mp4"]').click();await desktop.keyboard.press('ArrowRight');assert.equal(await desktop.locator('.preview-title strong').innerText(),'2.mp4');await desktop.keyboard.press('Escape');await desktop.locator('.file-item').first().waitFor();console.log('PASS desktop keyboard and close')
  assert.deepEqual(errs,[]);console.log('PASS no page errors')
 }catch(e){await page.screenshot({path:join(output,'browser-failure.png')}).catch(()=>{});throw e}finally{await browser.close()}

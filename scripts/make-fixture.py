@@ -14,6 +14,7 @@ subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "
 (p/"24.html").write_text("<html><body><h1>HTML preview</h1>"+"<p>Scroll content</p>"*180+"</body></html>", encoding="utf-8")
 (p/"25.bin").write_bytes(bytes([0,1,2,255]))
 (p/"sub"/"1.txt").write_text("Nested", encoding="utf-8")
+(p/"sub"/"2.txt").write_text("Nested second", encoding="utf-8")
 (p/".secret").write_text("test hidden", encoding="utf-8")
 (p/"hidden-link.txt").symlink_to(".secret")
 objects = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R 5 0 R 7 0 R] /Count 3 >>"]

@@ -34,7 +34,7 @@ async function selectTree(entry:FileEntry){
  treeSelecting.value=true;treeError.value=''
  try{
   const parent=entry.path.split('/').slice(0,-1).join('/')
-  if(parent!==directory.value||!entries.value.some(e=>e.path===entry.path)){
+  if(!entries.value.some(e=>!e.dir&&e.path===entry.path)){
    const response=await fetch('/api/list?'+new URLSearchParams({dir:parent,recursive:recursive.value?'1':'0'}))
    if(!response.ok)throw new Error('无法读取目标目录')
    const data:Listing=await response.json();if(!data.entries.some(e=>e.path===entry.path&&!e.dir))throw new Error('文件已不存在')
