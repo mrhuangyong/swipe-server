@@ -60,6 +60,6 @@ make test
 | Linux | x64 / ARM64 | .tar.gz |
 | Windows | x64 / ARM64 | .zip |
 
-在 Actions 的 `swipe-packages` artifact 中下载，附 SHA256SUMS 校验文件。解压后把 `swipe` 或 `swipe.exe` 放进 PATH 即可。macOS/Linux 需要可执行权限（打包已保留）。Windows 可把解压目录加入用户 PATH。此发行版不依赖运行时 Node.js、Go 或 Docker。
+main 分支每次提交，在三系统测试和六平台打包全部通过后，会自动创建版本 tag 并发布到 [GitHub Releases](https://github.com/mrhuangyong/swipe-server/releases)，六个安装包和 SHA256SUMS 校验文件都可直接下载。Actions 运行详情仍保留 `swipe-packages` artifact。解压后把 `swipe` 或 `swipe.exe` 放进 PATH 即可。macOS/Linux 需要可执行权限（打包已保留）。Windows 可把解压目录加入用户 PATH。此发行版不依赖运行时 Node.js、Go 或 Docker。
 
-创建并推送版本标签（例如 `git tag v0.1.0 && git push origin v0.1.0`），Actions 会在构建通过后自动创建 GitHub Release，附全部 6 个架构包及校验文件。
+自动版本 tag 优先使用 main.go 中版本号（例如 v0.1.3）；同一版本再提交时使用 v0.1.3-build.<运行编号>，不会覆盖已发布的版本。其他分支、PR 和手动运行只构建产物，不自动发布。手动推送 v* 标签仍可按标签发布。

@@ -51,6 +51,8 @@ jobs:
   build:
     needs: verify-host
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -71,6 +73,13 @@ jobs:
         run: |
           go test ./...
           go vet ./...
+      - name: Read application version
+        id: version
+        shell: bash
+        run: |
+          version="$(sed -n 's/^const version = "\(.*\)"$/\1/p' main.go)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Package all platforms
         shell: bash
         run: |
@@ -103,7 +112,7 @@ jobs:
           retention-days: 30
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -113,9 +122,39 @@ jobs:
         with:
           name: swipe-packages
           path: release
-      - name: Publish tagged release
+      - name: Verify release packages
+        shell: bash
+        run: |
+          cd release
+          sha256sum -c SHA256SUMS
+          test "$(find . -maxdepth 1 -type f | wc -l)" -eq 7
+      - name: Publish release and version tag
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" release/* --verify-tag --generate-notes --title "$TAG"
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          HEAD_SHA: ${{ github.sha }}
+          APP_VERSION: ${{ needs.build.outputs.version }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          if [[ "$REF_TYPE" == tag ]]; then
+            tag="$REF_NAME"
+            target=(--verify-tag)
+          else
+            tag="v$APP_VERSION"
+            # Preserve existing version tags; a second build of the same version
+            # receives a unique tag tied to this workflow run.
+            if gh api "repos/$GH_REPO/git/ref/tags/$tag" --silent 2>/dev/null; then
+              tag="v$APP_VERSION-build.$RUN_NUMBER"
+            fi
+            target=(--target "$HEAD_SHA")
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists; leaving published assets untouched."
+            exit 0
+          fi
+          gh release create "$tag" release/* "${target[@]}" --generate-notes --title "Swipe $tag" --latest
+          echo "Released $tag"
