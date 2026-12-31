@@ -1,0 +1,18 @@
+<script setup lang="ts">
+import { onMounted,onUnmounted,ref,nextTick } from 'vue'
+import {getDocument,GlobalWorkerOptions,type PDFDocumentProxy,type RenderTask} from 'pdfjs-dist'
+import workerURL from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+GlobalWorkerOptions.workerSrc=workerURL
+const props=defineProps<{url:string}>()
+const emit=defineEmits<{error:[string],layout:[]}>()
+const container=ref<HTMLElement|null>(null), loading=ref(true), pages=ref<number[]>([]), ratio=ref(1.414)
+let doc:PDFDocumentProxy|null=null, observer:IntersectionObserver|null=null, resize:ResizeObserver|null=null, dead=false
+const rendered=new Map<number,RenderTask>()
+const ready=new Set<number>()
+const visible=new Set<number>()
+let task:ReturnType<typeof getDocument>|null=null
+async function renderPage(n:number){if(dead||!doc||!container.value||ready.has(n)||rendered.has(n))return;const canvas=container.value.querySelector<HTMLCanvasElement>('canvas[data-page="'+n+'"]');if(!canvas)return;try{const page=await doc.getPage(n);if(dead||!canvas.isConnected||rendered.has(n)||ready.has(n))return;const base=page.getViewport({scale:1});const width=Math.max(1,Math.min(container.value.clientWidth-20,1000));const scale=width/base.width;const viewport=page.getViewport({scale});const dpr=Math.min(window.devicePixelRatio||1,2);canvas.width=Math.ceil(viewport.width*dpr);canvas.height=Math.ceil(viewport.height*dpr);canvas.style.width=viewport.width+'px';canvas.style.height=viewport.height+'px';canvas.parentElement!.style.aspectRatio=base.width+'/'+base.height;const context=canvas.getContext('2d');if(!context)return;const render=page.render({canvas,canvasContext:context,viewport,transform:dpr===1?undefined:[dpr,0,0,dpr,0,0]});rendered.set(n,render);await render.promise;ready.add(n);emit('layout')}catch(e){if(!dead&&String(e).indexOf('RenderingCancelled')===-1)console.warn(e)}finally{rendered.delete(n)}}
+onMounted(async()=>{try{task=getDocument({url:props.url,cMapUrl:'/pdf/cmaps/',cMapPacked:true,standardFontDataUrl:'/pdf/standard_fonts/',wasmUrl:'/pdf/wasm/'});doc=await task.promise;if(dead)return;const first=await doc.getPage(1);const box=first.getViewport({scale:1});ratio.value=box.height/box.width;pages.value=Array.from({length:doc.numPages},(_,i)=>i+1);loading.value=false;await nextTick();if(!container.value)return;observer=new IntersectionObserver((entries)=>{for(const e of entries){const n=Number((e.target as HTMLElement).dataset.number);if(e.isIntersecting){visible.add(n);renderPage(n)}else{visible.delete(n);const c=e.target.querySelector('canvas');if(c&&ready.has(n)){ready.delete(n);c.width=1;c.height=1}}}},{root:container.value.closest('.preview-pane'),rootMargin:'700px 0px'});container.value.querySelectorAll('[data-number]').forEach(el=>observer?.observe(el));let previous=container.value.clientWidth;resize=new ResizeObserver(()=>{if(!container.value||Math.abs(previous-container.value.clientWidth)<5)return;previous=container.value.clientWidth;for(const [_,t]of rendered)t.cancel();ready.clear();setTimeout(()=>{for(const n of visible)renderPage(n)},100)});resize.observe(container.value);emit('layout')}catch(e){if(!dead)emit('error','PDF 无法读取：'+String(e))}})
+onUnmounted(()=>{dead=true;observer?.disconnect();resize?.disconnect();for(const t of rendered.values())t.cancel();void task?.destroy()})
+</script>
+<template><div class="pdf-reader" ref="container"><p v-if="loading" class="pdf-loading">正在加载 PDF…</p><div v-for="n in pages" :key="n" class="pdf-page" :data-number="n" :style="{aspectRatio:'1 / '+ratio}"><canvas :data-page="n"></canvas><span class="page-number">{{n}}</span></div></div></template>

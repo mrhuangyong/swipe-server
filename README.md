@@ -1,0 +1,60 @@
+# Swipe
+
+一个面向手机的只读本地文件 HTTP 服务。当前文件夹即根目录，打开文件后可以像翻阅媒体合集一样连续上下滑动。
+
+## 使用
+
+```bash
+swipe                    # 当前目录，前台
+swipe ./videos           # 指定目录
+swipe -d                 # 后台运行
+swipe -d -p 9000         # 指定端口后台运行
+swipe ls                 # 列出所有运行中的 Swipe 实例
+swipe stop 9000          # 停止指定实例
+swipe stop --all         # 停止全部 Swipe 实例
+swipe --help
+```
+
+默认 8080，若占用自动向后寻找可用端口；显式 -p 指定的端口冲突会报错。支持目录参数前后混用。默认监听局域网，只读、免密；终端显示全部可用 IPv4 地址。手机与电脑同一 Wi-Fi 时访问对应地址。仅共享可信目录，切勿把整个家目录或含隐私的目录开放给陌生网络。使用 `swipe --host 127.0.0.1` 仅允许本机访问。
+
+## 文件浏览
+
+- 文件夹导航、文件名搜索、类型筛选、网格/列表、自然排序、修改时间/大小排序、升降序。
+- 默认浏览当前文件夹；设置内可打开包含子目录。文件列表中的当前排序/筛选就是滑动序列。
+- 图片和视频支持按比例显示；视频缩略图按需解码，播放采用原生 HTML5，支持 Range 请求（可拖动进度）。
+- 图片/视频/音频等单屏内容上滑下一项，下滑上一项；长文本、Markdown、PDF 和静态 HTML 先正常滚动，到达边界后下一次独立滑动换文件。向下滑回上一份长文档时从其末尾继续。上一项、下一项按钮和桌面方向键也可操作。
+- Markdown 自动排版，PDF 使用本地 PDF.js 懒加载页，无外部 CDN；HTML 采用只读安全沙箱，禁用脚本、表单和外部资源。部分网页依赖动态脚本，无法完整显示。
+- 未被浏览器支持的格式（例如某些 HEVC/MKV/HEIC、Office、压缩文件）提供下载原文件。视频自动播放遵守浏览器权限；有声播放可能需要用户点击。
+- 默认隐藏点文件和符号链接；`--hidden` 可访问点文件，但仍禁止符号链接及服务管理状态。服务不修改浏览目录内的任何文件。
+
+## 开发
+
+Go 1.24+，Vue 3、TypeScript、Vite、PDF.js、Markdown-it、DOMPurify。运行时为含全部网页资源的单一 Go 可执行文件，无需 Node、Docker 或外部服务。
+
+```bash
+make build
+make install
+make test
+```
+
+若未全局安装 Go，本 Mac 项目内有经 SHA-256 校验的本地编译器 `.toolchain/go/bin/go`，可以 `make GO=.toolchain/go/bin/go build`。可使用标准 Go GOOS/GOARCH 交叉编译；目前 Mac arm64 是实际验证运行的平台。
+
+状态及后台日志位于 OS 用户配置目录下的 `swipe/services`，而非被浏览目录。管理通过随机令牌鉴别 Swipe 实例，不会向不相关 HTTP 服务发送进程信号。
+
+## 测试
+
+`go test ./...` 验证路径、只读 API、范围请求和内容安全。浏览器测试使用本机 Chrome + Playwright Core；`web/test-browser.mjs` 配合测试 fixture 服务运行，验证实际 390×844 手机视口触控与桌面导航。Mac 安装 Chrome、FFmpeg、Python3 后可直接运行 `scripts/smoke-mac.sh`（先构建），自动生成虚拟测试文件并启动、验证、停止只监听本机的测试服务。用真实手机还需在同一 Wi-Fi 上打开启动时显示的地址进行最终体验验证。
+
+## 自动打包（GitHub Actions）
+
+每次推送分支、Pull Request 或手动触发都会先构建前端、执行 Go 单元测试和 vet，然后打包：
+
+| 平台 | 架构 | 产物 |
+|---|---|---|
+| macOS | Intel x64 / Apple Silicon ARM64 | .tar.gz |
+| Linux | x64 / ARM64 | .tar.gz |
+| Windows | x64 / ARM64 | .zip |
+
+在 Actions 的 `swipe-packages` artifact 中下载，附 SHA256SUMS 校验文件。解压后把 `swipe` 或 `swipe.exe` 放进 PATH 即可。macOS/Linux 需要可执行权限（打包已保留）。Windows 可把解压目录加入用户 PATH。此发行版不依赖运行时 Node.js、Go 或 Docker。
+
+创建并推送版本标签（例如 `git tag v0.1.0 && git push origin v0.1.0`），Actions 会在构建通过后自动创建 GitHub Release，附全部 6 个架构包及校验文件。

@@ -1,0 +1,32 @@
+import { chromium } from 'playwright-core'
+import assert from 'node:assert/strict'
+import {mkdirSync} from 'node:fs'
+import {join} from 'node:path'
+const output=process.env.SWIPE_TEST_OUTPUT||'../test-results';mkdirSync(output,{recursive:true})
+const browser=await chromium.launch({executablePath:process.env.SWIPE_CHROME_PATH||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--no-first-run','--no-default-browser-check','--autoplay-policy=no-user-gesture-required']})
+const context=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true})
+const page=await context.newPage();const errs=[];page.on('pageerror',e=>errs.push(String(e)));page.on('console',m=>{if(m.type()==='error')console.log('console error:',m.text())})
+const base=process.env.SWIPE_TEST_URL||'http://127.0.0.1:18982/'
+const cd=await context.newCDPSession(page)
+async function swipe(y1,y2){await cd.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:195,y:y1}]});for(let i=1;i<=10;i++){await cd.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:195,y:y1+(y2-y1)*i/10}]});await page.waitForTimeout(18)}await cd.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await page.waitForTimeout(500)}
+const title=()=>page.locator('.preview-title strong').innerText()
+const clickFile=async(name)=>{await page.locator('[data-path="'+name+'"]').click();await page.locator('.preview-title strong').waitFor();assert.equal(await title(),name)}
+const back=async()=>{await page.getByRole('button',{name:'返回文件列表'}).click();await page.locator('.file-item').first().waitFor()}
+try{
+ await page.goto(base);await page.locator('.file-item').first().waitFor();assert.equal(await page.title(),'Swipe')
+ const names=await page.locator('.file-item .file-details strong').allTextContents();assert.deepEqual(names.slice(1,7),['1.mp4','2.mp4','3.mp4','10.mp4','11.mp4','20.mp4']);console.log('PASS natural sorted file list')
+ await page.screenshot({path:join(output,'mobile-grid.png')}).catch(()=>{})
+ await clickFile('1.mp4');await page.locator('video').waitFor();await page.waitForFunction(()=>document.querySelector('video')?.readyState>=2);assert.ok(await page.locator('video').evaluate(v=>v.duration>0));await swipe(590,180);assert.equal(await title(),'2.mp4');await swipe(180,590);assert.equal(await title(),'1.mp4');console.log('PASS real video load + up/down touchscreen switching')
+ await back();await clickFile('21.png');await page.locator('.media-image').waitFor();await page.waitForFunction(()=>document.querySelector('.media-image')?.complete);await swipe(650,200);assert.equal(await title(),'22.md');await page.locator('.markdown h1').waitFor();console.log('PASS mixed image to Markdown')
+ const pane=page.locator('.preview-pane');let bounds=await pane.evaluate(e=>({top:e.scrollTop,max:e.scrollHeight-e.clientHeight}));assert.ok(bounds.max>1000)
+ await swipe(650,230);assert.equal(await title(),'22.md');assert.ok((await pane.evaluate(e=>e.scrollTop))>0)
+ await pane.evaluate(e=>{e.scrollTop=e.scrollHeight-e.clientHeight-100});await page.waitForTimeout(300)
+ await swipe(650,200);assert.equal(await title(),'22.md');await page.waitForTimeout(800);assert.ok((await pane.evaluate(e=>e.scrollHeight-e.clientHeight-e.scrollTop))<5)
+ await swipe(650,200);assert.equal(await title(),'23.txt');console.log('PASS long Markdown normal scroll, first edge touch stays, next gesture switches'); await swipe(180,650);assert.equal(await title(),'22.md');await page.locator('.markdown h1').waitFor();await page.waitForTimeout(150);assert.ok((await pane.evaluate(e=>e.scrollHeight-e.clientHeight-e.scrollTop))<5);console.log('PASS previous document returns to bottom')
+ await back();await clickFile('24.html');await page.frameLocator('iframe').locator('h1').waitFor();await page.frameLocator('iframe').locator('body').evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));await page.waitForTimeout(300);await swipe(650,200);assert.equal(await title(),'25.bin');console.log('PASS static HTML iframe boundary gesture')
+ await back();await clickFile('26.pdf');await page.locator('.pdf-page').first().waitFor({timeout:15000});assert.equal(await page.locator('.pdf-page').count(),3);await page.waitForFunction(()=>document.querySelector('canvas')?.width>10);console.log('PASS PDF 3 pages rendered');
+ await page.screenshot({path:join(output,'mobile-pdf.png')}).catch(()=>{})
+ await back();await page.getByRole('button',{name:'设置'}).click();await page.getByText('包含子目录',{exact:true}).click();await page.getByRole('button',{name:'关闭设置'}).click();await page.locator('[data-path="sub/1.txt"]').waitFor();console.log('PASS recursive view')
+ const desktop=await browser.newPage({viewport:{width:1280,height:800}});await desktop.goto(base);await desktop.locator('.file-item').first().waitFor();await desktop.screenshot({path:join(output,'desktop-grid.png')}).catch(()=>{});await desktop.locator('[data-path="1.mp4"]').click();await desktop.keyboard.press('ArrowRight');assert.equal(await desktop.locator('.preview-title strong').innerText(),'2.mp4');await desktop.keyboard.press('Escape');await desktop.locator('.file-item').first().waitFor();console.log('PASS desktop keyboard and close')
+ assert.deepEqual(errs,[]);console.log('PASS no page errors')
+}catch(e){await page.screenshot({path:join(output,'browser-failure.png')}).catch(()=>{});throw e}finally{await browser.close()}
