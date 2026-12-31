@@ -30,10 +30,11 @@ import (
 //go:embed web/dist
 var webFiles embed.FS
 
-const version = "0.1.4"
+const version = "0.2.0"
 const defaultPort = 8080
 
 type service struct {
+	Hidden     bool      `json:"hidden,omitempty"`
 	ID         string    `json:"id"`
 	PID        int       `json:"pid"`
 	Port       int       `json:"port"`
@@ -63,9 +64,9 @@ type listing struct {
 	Entries         []entry `json:"entries"`
 }
 type config struct {
-	root, host, id, title                      string
-	port                                       int
-	explicit, detach, hidden, worker, download bool
+	root, host, id, title                            string
+	port                                             int
+	explicit, detach, hidden, worker, download, boot bool
 }
 
 func main() {
@@ -79,16 +80,20 @@ func usage() {
 
   swipe [目录]            前台运行（默认当前目录）
   swipe -d [目录]         后台运行
+  swipe --boot [目录]     后台运行并设置开机登录启动
+  swipe boot 9000         给已有服务设置自启动
+  swipe unboot 9000       取消自启动（不停止）
+  swipe restore [端口]    启动已保存的自启动服务
   swipe -p 9000 [目录]    指定端口
   swipe -d --download    后台运行，允许下载（默认关闭）
   swipe -d -t "我的素材库"  设置网站名称
-  swipe ls                查看运行中服务
+  swipe ls                查看服务及自启动状态
   swipe stop 9000         停止指定端口
   swipe stop --all        停止全部 swipe 服务
   swipe logs 9000         查看指定服务最近日志
   swipe logs 9000 -f      实时跟踪日志
 
-选项：-d, -p PORT, -t TITLE, --download, --host ADDRESS, --hidden, --help, --version
+选项：-d, --boot, -p PORT, -t TITLE, --download, --host ADDRESS, --hidden, --help, --version
 默认监听 0.0.0.0，默认端口 8080；默认端口被占用自动顺延。
 仅在可信局域网共享文件；--host 127.0.0.1 限制本机访问。
 `)
@@ -105,6 +110,12 @@ func run(args []string) error {
 			return stopServices(args[1:])
 		case "logs":
 			return logsCommand(args[1:])
+		case "boot":
+			return bootCommand(args[1:])
+		case "unboot":
+			return unbootCommand(args[1:])
+		case "restore":
+			return restoreCommand(args[1:])
 		case "--version", "-v":
 			fmt.Println(version)
 			return nil
@@ -119,6 +130,7 @@ func run(args []string) error {
 	f.IntVar(&c.port, "p", defaultPort, "")
 	f.StringVar(&c.host, "host", "0.0.0.0", "")
 	f.BoolVar(&c.detach, "d", false, "")
+	f.BoolVar(&c.boot, "boot", false, "")
 	f.BoolVar(&c.hidden, "hidden", false, "")
 	f.BoolVar(&c.download, "download", false, "")
 	f.StringVar(&c.title, "t", "", "")
@@ -197,6 +209,9 @@ func run(args []string) error {
 			return err
 		}
 		c.id = hex.EncodeToString(b)
+	}
+	if c.boot {
+		c.detach = true
 	}
 	if c.detach && !c.worker {
 		return spawn(c)
@@ -297,6 +312,12 @@ func spawn(c config) error {
 			var s service
 			if json.Unmarshal(b, &s) == nil && healthy(s) {
 				printService(s)
+				if c.boot {
+					if e := enableBoot(s); e != nil {
+						return fmt.Errorf("服务已在端口 %d 运行，但自启动配置失败：%w", s.Port, e)
+					}
+					fmt.Printf("已设置开机登录启动：%d\n", s.Port)
+				}
 				return nil
 			}
 		}
@@ -337,7 +358,21 @@ func listen(c config) (net.Listener, int, *os.File, error) {
 	if ip := net.ParseIP(c.host); ip != nil && ip.To4() == nil {
 		network = "tcp6"
 	}
+	records, e := readBootRecords()
+	if e != nil {
+		return nil, 0, nil, e
+	}
+	reserved := map[int]bootRecord{}
+	for _, r := range records {
+		reserved[r.Port] = r
+	}
 	for p := c.port; p <= 65535 && p < c.port+100; p++ {
+		if r, ok := reserved[p]; ok && !r.matches(c) {
+			if c.explicit {
+				return nil, 0, nil, fmt.Errorf("端口 %d 已保留给自启动服务；请使用 swipe restore %d 或先 swipe unboot %d", p, p, p)
+			}
+			continue
+		}
 		lock, err := tryPortLock(filepath.Join(d, fmt.Sprintf("port-%d.lock", p)))
 		if err != nil {
 			if c.explicit {
@@ -495,13 +530,16 @@ func listServices() error {
 	if e != nil {
 		return e
 	}
-	if len(ss) == 0 {
-		fmt.Println("没有运行中的 swipe 服务")
+	records, e := readBootRecords()
+	if e != nil {
+		return e
+	}
+	rows := serviceRows(ss, records)
+	if len(rows) == 1 {
+		fmt.Println("没有运行或配置自启动的 swipe 服务")
 		return nil
 	}
-	for _, s := range ss {
-		fmt.Printf("%d  PID %d  %s\n    %s\n    %s\n", s.Port, s.PID, time.Since(s.Started).Round(time.Second), s.Root, strings.Join(addresses(s), "  "))
-	}
+	renderTable(os.Stdout, rows)
 	return nil
 }
 func stopServices(args []string) error {
@@ -793,7 +831,7 @@ func serve(c config) error {
 	if e != nil {
 		return e
 	}
-	s := service{ID: c.id, PID: os.Getpid(), Port: p, Root: c.root, Host: c.host, Started: time.Now(), Background: c.worker, Download: c.download, Title: c.title, Log: filepath.Join(d, c.id+".log")}
+	s := service{ID: c.id, PID: os.Getpid(), Port: p, Root: c.root, Host: c.host, Started: time.Now(), Background: c.worker, Download: c.download, Title: c.title, Hidden: c.hidden, Log: filepath.Join(d, c.id+".log")}
 	var writer io.Writer = os.Stderr
 	if !c.worker {
 		f, e := os.OpenFile(s.Log, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)

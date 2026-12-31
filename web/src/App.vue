@@ -4,6 +4,7 @@ import type { FileEntry, Listing } from './types'
 import { collator, formatSize, icons, rawURL, typeName } from './types'
 import VideoThumb from "./VideoThumb.vue"
 import Preview from './Preview.vue'
+import DirectoryDrawer from './DirectoryDrawer.vue'
 const getPref=(key:string, fallback:string)=>{try{return localStorage.getItem('swipe-'+key)||fallback}catch{return fallback}}
 const savePref=(key:string,val:string)=>{try{localStorage.setItem('swipe-'+key,val)}catch{}}
 const sortBy=ref(getPref('sort','name')), descending=ref(getPref('descending','false')==='true')
@@ -11,6 +12,7 @@ const grid=ref(getPref('view','grid')==='grid'), recursive=ref(getPref('recursiv
 const autoPlay=ref(getPref('autoplay','true')==='true')
 watch([sortBy,descending,grid,recursive,autoPlay],()=>{savePref('sort',sortBy.value);savePref('descending',String(descending.value));savePref('view',grid.value?'grid':'list');savePref('recursive',String(recursive.value));savePref('autoplay',String(autoPlay.value))})
 const siteTitle=ref('swipe'),allowDownload=ref(false)
+const drawerOpen=ref(false),treeSelecting=ref(false),treeError=ref('')
 const directory=ref(''), rootName=ref('文件'), entries=ref<FileEntry[]>([]), selected=ref(''), search=ref(''), filter=ref('all'), loading=ref(false), error=ref(''), listPane=ref<HTMLElement|null>(null), showSettings=ref(false)
 const thumbnailErrors=ref(new Set<string>()), loadSequence=ref(0)
 const crumbs=computed(()=>directory.value.split('/').filter(Boolean).map((name,i,parts)=>({name,path:parts.slice(0,i+1).join('/')})))
@@ -25,8 +27,24 @@ async function load(dir:string, target=''){startAtEnd.value=false;const seq=++lo
 async function go(dir:string){search.value='';filter.value='all';await load(dir);updateURL('push');await nextTick();listPane.value?.scrollTo(0,0)}
 function parent(){const parts=directory.value.split('/');parts.pop();go(parts.join('/'))}
 function open(e:FileEntry){if(e.dir){go(e.path);return}startAtEnd.value=false;selected.value=e.path;updateURL('push')}
+function openTree(){treeError.value='';drawerOpen.value=true}
+async function selectTree(entry:FileEntry){
+ if(treeSelecting.value||entry.dir)return
+ if(entry.path===selected.value){drawerOpen.value=false;return}
+ treeSelecting.value=true;treeError.value=''
+ try{
+  const parent=entry.path.split('/').slice(0,-1).join('/')
+  if(parent!==directory.value||!entries.value.some(e=>e.path===entry.path)){
+   const response=await fetch('/api/list?'+new URLSearchParams({dir:parent,recursive:recursive.value?'1':'0'}))
+   if(!response.ok)throw new Error('无法读取目标目录')
+   const data:Listing=await response.json();if(!data.entries.some(e=>e.path===entry.path&&!e.dir))throw new Error('文件已不存在')
+   directory.value=data.directory;entries.value=data.entries;rootName.value=data.name;allowDownload.value=!!data.downloadAllowed
+  }
+  search.value='';filter.value='all';startAtEnd.value=false;selected.value=entry.path;updateURL();drawerOpen.value=false
+ }catch(e){treeError.value=String(e)}finally{treeSelecting.value=false}
+}
 function step(dir:number){const next=currentIndex.value+dir;if(next<0||next>=files.value.length)return;startAtEnd.value=dir<0;selected.value=files.value[next].path;updateURL()}
-function close(){selected.value='';updateURL();nextTick(()=>document.querySelector<HTMLElement>('[data-path="'+CSS.escape(lastViewed.value)+'"]')?.focus({preventScroll:true}))}
+function close(){drawerOpen.value=false;selected.value='';updateURL();nextTick(()=>document.querySelector<HTMLElement>('[data-path="'+CSS.escape(lastViewed.value)+'"]')?.focus({preventScroll:true}))}
 const startAtEnd=ref(false);const lastViewed=ref('');watch(selected,v=>{if(v)lastViewed.value=v})
 async function readRoute(){startAtEnd.value=false;const p=new URLSearchParams(location.search);const dir=p.get('dir')||'';const target=p.get('file')||'';if(dir===directory.value&&entries.value.length&&(!target||entries.value.some(e=>e.path===target))){if(target){search.value='';filter.value='all'}selected.value=target;return}await load(dir,target)}
 function refresh(){load(directory.value,selected.value)}
@@ -53,6 +71,7 @@ function dateStr(n:number){return new Date(n).toLocaleDateString('zh-CN',{month:
    </div>
   </main>
   <div v-if="showSettings" class="modal-backdrop" @click.self="showSettings=false"><section class="settings"><div class="setting-title"><h2>浏览设置</h2><button class="icon-button" @click="showSettings=false" aria-label="关闭设置">✕</button></div><label class="setting-row"><span><strong>包含子目录</strong><small>文件列表与滑动序列一起递归浏览</small></span><input type="checkbox" v-model="recursive"></label><label class="setting-row"><span><strong>自动播放视频</strong><small>根据浏览器播放权限自动尝试</small></span><input type="checkbox" v-model="autoPlay"></label><p class="setting-note">使用上下滑动切换文件。长文档先滑到边界，下一次滑动才切换。</p></section></div>
-  <Preview v-if="active" :entry="active" :position="currentIndex" :total="files.length" :auto-play="autoPlay" :start-at-end="startAtEnd" :allow-download="allowDownload" @step="step" @close="close"/>
+  <Preview v-if="active" :entry="active" :position="currentIndex" :total="files.length" :auto-play="autoPlay" :start-at-end="startAtEnd" :allow-download="allowDownload" :tree-open="drawerOpen" @tree="openTree" @step="step" @close="close"/>
+  <Transition name="tree"><DirectoryDrawer v-if="active&&drawerOpen" :current-path="selected" :root-name="rootName" :selecting="treeSelecting" :error="treeError" @close="drawerOpen=false" @select="selectTree"/></Transition>
  </div>
 </template>

@@ -22,5 +22,5 @@ curl -fsS -H 'Range: bytes=0-99' "${SWIPE_TEST_URL}file/1.mp4" >/dev/null
 [ "$(curl -sS -o /dev/null -w '%{http_code}' "${SWIPE_TEST_URL}file/.secret")" = 403 ]
 [ "$(curl -sS -o /dev/null -w '%{http_code}' "${SWIPE_TEST_URL}file/hidden-link.txt")" = 403 ]
 [ "$(curl -sS -o /dev/null -w '%{http_code}' -X PUT "${SWIPE_TEST_URL}file/1.mp4")" = 405 ]
-(cd "$ROOT/web" && node test-options.mjs && node test-browser.mjs)
+(cd "$ROOT/web" && node test-options.mjs && node test-browser.mjs && node test-autoplay.mjs)
 echo "Browser screenshots: $OUT"

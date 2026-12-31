@@ -7,7 +7,7 @@ p = Path(sys.argv[1])
 p.mkdir(parents=True, exist_ok=True)
 (p / "sub").mkdir(exist_ok=True)
 for i in (1, 2, 3, 10, 11, 20):
-    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=0x4466bb:s=320x240:d=0.5", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(p/f"{i}.mp4")], check=True)
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=0x4466bb:s=320x240:d=3", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-shortest", "-c:a", "aac", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(p/f"{i}.mp4")], check=True)
 subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=orange:s=320x480", "-frames:v", "1", str(p/"21.png")], check=True)
 (p/"22.md").write_text("# Long document\n\n" + "\n\n".join(f"## Section {i}\n\n" + "A line of text to scroll through. "*20 for i in range(30)), encoding="utf-8")
 (p/"23.txt").write_text("Hello short text", encoding="utf-8")

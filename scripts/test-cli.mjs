@@ -21,7 +21,7 @@ function start(options=[]){const args=['-d','--host','127.0.0.1',...options];if(
 try{
   const p1=start(),p2=start(['--download','-t','测试素材库']);assert.notEqual(p1,p2)
   cli(['-d','-p',String(p1),'--host','127.0.0.1'],false)
-  const ls=cli(['ls']);assert.ok(ls.includes(p1+'  PID')&&ls.includes(p2+'  PID'))
+  const ls=cli(['ls']);assert.match(ls,/PORT\s+STATUS\s+BOOT\s+PID\s+TITLE\s+PATH\s+URL/);assert.match(ls,new RegExp('^'+p1+'\\s+running\\s+off','m'));assert.match(ls,new RegExp('^'+p2+'\\s+running\\s+off','m'));assert.ok(ls.includes(root)||ls.includes(basename(root)))
   const origin='http://127.0.0.1:'+p1
   const list=await fetch(origin+'/api/list').then(r=>r.json())
   assert.equal(list.entries[0].name,'1.txt')
@@ -55,7 +55,7 @@ try{
   await until(()=>follower.exitCode!==null)
   assert.match(cli(['logs',String(p1)]),/STOP port=/)
   console.log('PASS logs tail, live follow and history after stop')
-  const next=cli(['ls']);assert.ok(!next.includes(p1+'  PID')&&next.includes(p2+'  PID'))
+  const next=cli(['ls']);assert.ok(!new RegExp('^'+p1+'\\s+running','m').test(next)&&new RegExp('^'+p2+'\\s+running','m').test(next))
   cli(['stop',String(p2)]);ports.shift()
   console.log('PASS CLI: cwd, multiple daemons, automatic ports, explicit conflict, list, Range, read-only, authorized stop')
 } finally {

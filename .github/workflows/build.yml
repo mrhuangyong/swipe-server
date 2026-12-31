@@ -47,6 +47,15 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then exe=bin/swipe.exe; fi
           go build -trimpath -o "$exe" .
           node scripts/test-cli.mjs "$exe"
+          node scripts/test-boot.mjs "$exe"
+      - name: Mobile browser regression (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          if ! command -v ffmpeg >/dev/null; then sudo apt-get update && sudo apt-get install -y ffmpeg; fi
+          export SWIPE_CHROME_PATH="$(command -v google-chrome || command -v google-chrome-stable)"
+          test -x "$SWIPE_CHROME_PATH"
+          scripts/smoke-mac.sh
 
   build:
     needs: verify-host
