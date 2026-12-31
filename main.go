@@ -30,7 +30,7 @@ import (
 //go:embed web/dist
 var webFiles embed.FS
 
-const version = "0.1.2"
+const version = "0.1.3"
 const defaultPort = 8080
 
 type service struct {
@@ -43,6 +43,8 @@ type service struct {
 	Log        string    `json:"log,omitempty"`
 	Background bool      `json:"background,omitempty"`
 	Ended      time.Time `json:"ended,omitempty"`
+	Download   bool      `json:"download"`
+	Title      string    `json:"title,omitempty"`
 }
 type entry struct {
 	Name     string `json:"name"`
@@ -54,14 +56,16 @@ type entry struct {
 	Kind     string `json:"kind"`
 }
 type listing struct {
-	Directory string  `json:"directory"`
-	Name      string  `json:"name"`
-	Entries   []entry `json:"entries"`
+	DownloadAllowed bool    `json:"downloadAllowed"`
+	Title           string  `json:"title"`
+	Directory       string  `json:"directory"`
+	Name            string  `json:"name"`
+	Entries         []entry `json:"entries"`
 }
 type config struct {
-	root, host, id                   string
-	port                             int
-	explicit, detach, hidden, worker bool
+	root, host, id, title                      string
+	port                                       int
+	explicit, detach, hidden, worker, download bool
 }
 
 func main() {
@@ -76,13 +80,15 @@ func usage() {
   swipe [目录]            前台运行（默认当前目录）
   swipe -d [目录]         后台运行
   swipe -p 9000 [目录]    指定端口
+  swipe -d --download    后台运行，允许下载（默认关闭）
+  swipe -d -t "我的素材库"  设置网站名称
   swipe ls                查看运行中服务
   swipe stop 9000         停止指定端口
   swipe stop --all        停止全部 swipe 服务
   swipe logs 9000         查看指定服务最近日志
   swipe logs 9000 -f      实时跟踪日志
 
-选项：-d, -p PORT, --host ADDRESS, --hidden, --help, --version
+选项：-d, -p PORT, -t TITLE, --download, --host ADDRESS, --hidden, --help, --version
 默认监听 0.0.0.0，默认端口 8080；默认端口被占用自动顺延。
 仅在可信局域网共享文件；--host 127.0.0.1 限制本机访问。
 `)
@@ -114,6 +120,8 @@ func run(args []string) error {
 	f.StringVar(&c.host, "host", "0.0.0.0", "")
 	f.BoolVar(&c.detach, "d", false, "")
 	f.BoolVar(&c.hidden, "hidden", false, "")
+	f.BoolVar(&c.download, "download", false, "")
+	f.StringVar(&c.title, "t", "", "")
 	f.BoolVar(&c.worker, "worker", false, "")
 	f.StringVar(&c.id, "id", "", "")
 	// flag package stops at first positional; accept flags before or after the directory.
@@ -126,7 +134,7 @@ func run(args []string) error {
 		}
 		if strings.HasPrefix(a, "-") {
 			opts = append(opts, a)
-			if a == "-p" || a == "--p" || a == "--host" || a == "--id" {
+			if a == "-p" || a == "--p" || a == "--host" || a == "--id" || a == "-t" || a == "--t" {
 				if i+1 >= len(args) {
 					return fmt.Errorf("缺少 %s 参数", a)
 				}
@@ -243,6 +251,12 @@ func spawn(c config) error {
 	if c.hidden {
 		args = append(args, "--hidden")
 	}
+	if c.download {
+		args = append(args, "--download")
+	}
+	if c.title != "" {
+		args = append(args, "-t", c.title)
+	}
 	args = append(args, "--", c.root)
 	lp := filepath.Join(d, c.id+".log")
 	lf, err := os.OpenFile(lp, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
@@ -353,6 +367,14 @@ func printService(s service) {
 	}
 	for _, u := range addresses(s) {
 		fmt.Println("  " + u)
+	}
+	if s.Title != "" {
+		fmt.Println("网站: " + s.Title)
+	}
+	if s.Download {
+		fmt.Println("下载: 开启")
+	} else {
+		fmt.Println("下载: 关闭")
 	}
 	if s.Background {
 		fmt.Println("后台运行 · 停止: swipe stop " + strconv.Itoa(s.Port))
@@ -636,7 +658,7 @@ func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Cache-Control", "no-store")
 	json.NewEncoder(w).Encode(v)
 }
-func listHandler(root *os.Root, hidden bool, name string) http.HandlerFunc {
+func listHandler(root *os.Root, hidden, download bool, name, title string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Query().Get("dir")
 		if p == "" {
@@ -714,10 +736,10 @@ func listHandler(root *os.Root, hidden bool, name string) http.HandlerFunc {
 		if p == "." {
 			p = ""
 		}
-		writeJSON(w, listing{Directory: p, Name: name, Entries: items})
+		writeJSON(w, listing{Directory: p, Name: name, Entries: items, DownloadAllowed: download, Title: title})
 	}
 }
-func fileHandler(root *os.Root, hidden bool) http.HandlerFunc {
+func fileHandler(root *os.Root, hidden, downloadAllowed bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p := strings.TrimPrefix(r.URL.Path, "/file/")
 		if !allowedPath(root, p, hidden) || p == "" || p == "." {
@@ -736,6 +758,10 @@ func fileHandler(root *os.Root, hidden bool) http.HandlerFunc {
 			return
 		}
 		m, k := classify(p)
+		if !downloadAllowed && (r.URL.Query().Has("download") || k == "other") {
+			http.Error(w, "下载未启用", http.StatusForbidden)
+			return
+		}
 		w.Header().Set("Content-Type", m)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "private, max-age=0, must-revalidate")
@@ -764,7 +790,7 @@ func serve(c config) error {
 	if e != nil {
 		return e
 	}
-	s := service{ID: c.id, PID: os.Getpid(), Port: p, Root: c.root, Host: c.host, Started: time.Now(), Background: c.worker, Log: filepath.Join(d, c.id+".log")}
+	s := service{ID: c.id, PID: os.Getpid(), Port: p, Root: c.root, Host: c.host, Started: time.Now(), Background: c.worker, Download: c.download, Title: c.title, Log: filepath.Join(d, c.id+".log")}
 	var writer io.Writer = os.Stderr
 	if !c.worker {
 		f, e := os.OpenFile(s.Log, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
@@ -803,8 +829,8 @@ func serve(c config) error {
 		default:
 		}
 	})
-	mux.HandleFunc("/api/list", listHandler(root, c.hidden, filepath.Base(c.root)))
-	mux.HandleFunc("/file/", fileHandler(root, c.hidden))
+	mux.HandleFunc("/api/list", listHandler(root, c.hidden, c.download, filepath.Base(c.root), c.title))
+	mux.HandleFunc("/file/", fileHandler(root, c.hidden, c.download))
 	mux.Handle("/", http.FileServer(http.FS(sub)))
 	srv.Handler = accessLog(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")

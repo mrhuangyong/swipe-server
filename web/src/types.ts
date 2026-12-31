@@ -1,5 +1,5 @@
 export interface FileEntry { name:string; path:string; dir:boolean; size:number; modified:number; mime:string; kind:string }
-export interface Listing { directory:string; name:string; entries:FileEntry[] }
+export interface Listing { directory:string; name:string; entries:FileEntry[]; downloadAllowed:boolean; title:string }
 export const rawURL=(path:string)=>'/file/'+path.split('/').map(encodeURIComponent).join('/')
 export const icons:Record<string,string>={folder:'▰',image:'▧',video:'▶',audio:'♫',pdf:'PDF',markdown:'MD',text:'TXT',html:'HTML',other:'FILE'}
 export const typeName:Record<string,string>={folder:'文件夹',image:'图片',video:'视频',audio:'音频',pdf:'PDF',markdown:'Markdown',text:'文本',html:'网页',other:'文件'}

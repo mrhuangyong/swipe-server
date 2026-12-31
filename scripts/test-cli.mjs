@@ -9,6 +9,7 @@ const root=mkdtempSync(join(tmpdir(),'swipe-cli-'))
 const ports=[]
 let follower
 writeFileSync(join(root,'1.txt'),'hello')
+writeFileSync(join(root,'2.bin'),Buffer.from([1,2,3]))
 function cli(args,shouldPass=true){
   const r=spawnSync(exe,args,{cwd:root,encoding:'utf8',timeout:20000,windowsHide:true})
   if(r.error)throw r.error
@@ -16,14 +17,27 @@ function cli(args,shouldPass=true){
   else assert.notEqual(r.status,0,'expected port conflict')
   return r.stdout
 }
-function start(){const args=['-d','--host','127.0.0.1'];if(process.env.SWIPE_TEST_PORT_BASE)args.push('-p',String(Number(process.env.SWIPE_TEST_PORT_BASE)+ports.length));const out=cli(args);const p=Number(out.match(/^端口: (\d+)$/m)?.[1]);assert.ok(p,out);ports.push(p);return p}
+function start(options=[]){const args=['-d','--host','127.0.0.1',...options];if(process.env.SWIPE_TEST_PORT_BASE)args.push('-p',String(Number(process.env.SWIPE_TEST_PORT_BASE)+ports.length));const out=cli(args);const p=Number(out.match(/^端口: (\d+)$/m)?.[1]);assert.ok(p,out);ports.push(p);return p}
 try{
-  const p1=start(),p2=start();assert.notEqual(p1,p2)
+  const p1=start(),p2=start(['--download','-t','测试素材库']);assert.notEqual(p1,p2)
   cli(['-d','-p',String(p1),'--host','127.0.0.1'],false)
   const ls=cli(['ls']);assert.ok(ls.includes(p1+'  PID')&&ls.includes(p2+'  PID'))
   const origin='http://127.0.0.1:'+p1
   const list=await fetch(origin+'/api/list').then(r=>r.json())
   assert.equal(list.entries[0].name,'1.txt')
+  assert.equal(list.downloadAllowed,false)
+  assert.equal(list.title,'')
+  assert.equal((await fetch(origin+'/file/1.txt?download=1')).status,403)
+  assert.equal((await fetch(origin+'/file/2.bin')).status,403)
+  const enabled='http://127.0.0.1:'+p2
+  const config=await fetch(enabled+'/api/list').then(r=>r.json())
+  assert.equal(config.downloadAllowed,true)
+  assert.equal(config.title,'测试素材库')
+  const download=await fetch(enabled+'/file/1.txt?download=1')
+  assert.equal(download.status,200);assert.match(download.headers.get('content-disposition'),/^attachment/)
+  assert.equal(await download.text(),'hello')
+  assert.equal((await fetch(enabled+'/file/2.bin')).status,200)
+  console.log('PASS default download disabled, opt-in downloads and Chinese title')
   const range=await fetch(origin+'/file/1.txt',{headers:{Range:'bytes=1-3'}})
   assert.equal(range.status,206);assert.equal(await range.text(),'ell')
   assert.equal((await fetch(origin+'/file/1.txt',{method:'PUT'})).status,405)

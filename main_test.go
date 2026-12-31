@@ -34,7 +34,7 @@ func TestFilesAndRange(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer root.Close()
-	h := fileHandler(root, false)
+	h := fileHandler(root, false, false)
 	for _, p := range []string{"/file/.hidden", "/file/link.txt", "/file/../secret"} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", p, nil))
@@ -54,7 +54,7 @@ func TestFilesAndRange(t *testing.T) {
 	if !strings.Contains(w.Header().Get("Content-Security-Policy"), "sandbox") {
 		t.Fatal("HTML sandbox missing")
 	}
-	l := listHandler(root, false, "test")
+	l := listHandler(root, false, false, "test", "")
 	w = httptest.NewRecorder()
 	l.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/list", nil))
 	if w.Code != 200 || strings.Contains(w.Body.String(), ".hidden") || strings.Contains(w.Body.String(), "link.txt") {

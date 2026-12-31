@@ -16,3 +16,5 @@
 .swipe-backward-leave-to{transform:translate3d(0,100%,0)}
 .swipe-forward-enter-to,.swipe-forward-leave-from,.swipe-backward-enter-to,.swipe-backward-leave-from{transform:translate3d(0,0,0)}
 @media(prefers-reduced-motion:reduce){.swipe-forward-enter-active,.swipe-forward-leave-active,.swipe-backward-enter-active,.swipe-backward-leave-active{transition:none!important;transform:none!important}}
+
+.brand{min-width:0;max-width:calc(100% - 52px)}.logo-mark,.read-only{flex:none}.site-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.no-download .media-image,.no-download .media-video{-webkit-touch-callout:none}
